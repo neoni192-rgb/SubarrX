@@ -1,0 +1,42 @@
+name: Neoni performance index
+on:
+  push:
+    branches: [neoni/perf-001]
+  pull_request:
+    branches: [neoni/bootstrap]
+    paths:
+      - bazarr/app/database.py
+      - migrations/**
+      - tests/bazarr/test_episode_path_index.py
+      - .github/workflows/neoni-performance-index.yml
+permissions:
+  contents: read
+jobs:
+  index-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bazarr_test
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: bazarr_perf_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bazarr_test -d bazarr_perf_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test migration and fresh metadata in pinned upstream runtime
+        run: |
+          docker run --rm --network host --no-healthcheck \
+            --mount "type=bind,source=$PWD,target=/src,readonly" \
+            -e PYTHONDONTWRITEBYTECODE=1 \
+            -e BZP_TEST_POSTGRES_URL=postgresql+psycopg2://bazarr_test:test-only@127.0.0.1:5432/bazarr_perf_test \
+            --entrypoint /usr/local/bin/python3 \
+            ghcr.io/lavx/bazarr@sha256:62da4872e5e37e1fc7837e5a1a5da6672a7296fedb187a45cbd25fd76a356c88 \
+            /src/tests/bazarr/test_episode_path_index.py

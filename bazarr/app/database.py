@@ -384,6 +384,7 @@ class TableEpisodes(Base):
     # create_all() install and an upgraded install have byte-identical schemas.
     __table_args__ = (
         Index('ux_table_episodes_instance_upstream_id', 'arr_instance_id', 'sonarrEpisodeId', unique=True),
+        Index('ix_table_episodes_instance_path', 'arr_instance_id', 'path'),
         # series_id is the local FK to table_shows.id; the cutover migration
         # indexes it but fresh installs missed it (sonarrSeriesId/episode_file_id
         # are already indexed via index=True on their columns).
