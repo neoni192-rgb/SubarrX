@@ -491,6 +491,7 @@ jobs:
             tests/bazarr/test_backup_contract.py \
             tests/bazarr/test_build_stamp.py \
             tests/bazarr/test_ci_guard_list.py \
+            tests/bazarr/test_episode_path_index.py \
             tests/bazarr/test_ci_plan.py \
             tests/bazarr/test_combine_aligner.py \
             tests/bazarr/test_combine_api_dto.py \
