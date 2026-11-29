@@ -35,7 +35,7 @@ const Redirector: FunctionComponent = () => {
   if (isError && data === undefined) {
     return (
       <Center mih="60vh" p="md">
-        <Alert color="red" title="Bazarr+ did not answer" maw={520}>
+        <Alert color="red" title="SubarrX did not answer" maw={520}>
           <Stack gap="sm" align="flex-start">
             {error instanceof Error && error.message.length > 0
               ? error.message

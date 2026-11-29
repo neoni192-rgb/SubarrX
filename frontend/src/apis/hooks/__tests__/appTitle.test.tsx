@@ -70,7 +70,7 @@ describe("useAppTitle", () => {
 
     const { result } = renderHook(() => useAppTitle());
 
-    expect(result.current).toBe("Bazarr+ v2.7.0");
+    expect(result.current).toBe("SubarrX v2.7.0");
   });
 
   it("uses the default name while settings are still loading", () => {
@@ -79,6 +79,6 @@ describe("useAppTitle", () => {
 
     const { result } = renderHook(() => useAppTitle());
 
-    expect(result.current).toBe("Bazarr+");
+    expect(result.current).toBe("SubarrX");
   });
 });
