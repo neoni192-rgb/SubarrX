@@ -1333,3 +1333,28 @@ def test_force_starting_a_pending_job_makes_its_outcome_the_users(monkeypatch, q
 
     assert response.status_code == 204
     assert queue.list_jobs_from_queue(job_id=job.job_id)[0]["origin"] == "user"
+
+
+
+def test_quick_scan_requires_explicit_owner_and_is_distinct_from_deep(queue):
+    from api.series import series as endpoint
+
+    app = Flask(__name__)
+
+    def request(action, owner=None):
+        args = {"seriesid": 7, "action": action}
+        if owner is not None:
+            args["arr_instance_id"] = owner
+        with app.test_request_context("/", method="PATCH", query_string=args):
+            return endpoint.Series.patch.__wrapped__(endpoint.Series())
+
+    assert request("quick-scan")[1] == 400
+    assert pending(queue) == []
+    quick, status = request("quick-scan", 3)
+    assert status == 202
+    assert request("quick-scan", 3) == (quick, 202)
+    deep, status = request("scan-disk", 3)
+    assert status == 202
+    assert deep["job_id"] != quick["job_id"]
+    assert len(pending(queue)) == 2
+    assert [job.kwargs["quick"] for job in pending(queue)] == [True, False]

@@ -125,25 +125,45 @@ def child(args):
                          'list_missing_subtitles', '_log_embedded_history'):
                 stack.enter_context(patch.object(scan, name, timed(name, getattr(scan, name))))
             stack.enter_context(patch.object(video, 'know', timed('knowit_probe', video.know)))
-            for phase in ('cold', 'repeat_manual'):
+            phases = ('cold', 'repeat_manual')
+            if args.quick_check:
+                phases += ('quick_seed', 'quick_hit', 'quick_sidecar_removed',
+                           'quick_replaced', 'deep_after_quick')
+            for phase in phases:
+                first = media / 'Synthetic.S01E01.mkv'
+                sidecar = first.with_suffix('.pl.srt')
+                if phase == 'quick_sidecar_removed':
+                    sidecar.unlink()
+                if phase == 'quick_replaced':
+                    replacement = root / 'replacement.mkv'
+                    shutil.copyfile(template, replacement)
+                    os.replace(replacement, first)
+                    sidecar.write_text(srt.read_text(), encoding='utf-8')
                 samples.clear()
                 sa.event.listen(db.engine, 'before_cursor_execute', before)
                 sa.event.listen(db.engine, 'after_cursor_execute', after)
                 try:
                     start = time.perf_counter_ns()
-                    scan.series_scan_subtitles(1, arr_instance_id=1)
+                    scan.series_scan_subtitles(1, arr_instance_id=1, quick=phase.startswith('quick_'))
                     wall = (time.perf_counter_ns()-start)/1e6
                 finally:
                     sa.event.remove(db.engine, 'before_cursor_execute', before)
                     sa.event.remove(db.engine, 'after_cursor_execute', after)
-                results = db.database.execute(sa.select(episodes.c.subtitles, episodes.c.ffprobe_cache)
+                results = db.database.execute(sa.select(episodes.c.id, episodes.c.subtitles, episodes.c.ffprobe_cache)
                                               .where(episodes.c.series_id == 1)).all()
                 for result in results:
                     subs = ast.literal_eval(result.subtitles)
                     assert any(x[0]=='en' and x[1] is None for x in subs), subs
-                    assert any(x[0]=='pl' and x[1] for x in subs), subs
+                    expected_pl = not (phase == 'quick_sidecar_removed' and result.id == 1)
+                    assert any(x[0]=='pl' and x[1] for x in subs) == expected_pl, subs
                     assert result.ffprobe_cache
                 assert len(results) == args.episodes
+                if args.quick_check:
+                    expected_probes = {'quick_hit': 0, 'quick_sidecar_removed': 0,
+                                       'quick_replaced': 1}.get(phase, args.episodes)
+                    assert len(samples.get('knowit_probe', [])) == expected_probes, (phase, samples)
+                print(f'{phase}: {wall:.3f} ms, probes={len(samples.get("knowit_probe", []))}',
+                      file=sys.stderr, flush=True)
                 output.append(dict(phase=phase, wall_ms=round(wall,3),
                                    stages={k:stats(v) for k,v in sorted(samples.items())}))
         db.database.remove()
@@ -157,6 +177,7 @@ def main():
     parser.add_argument('--episodes', type=int, default=12)
     parser.add_argument('--library-size', type=int, default=12000)
     parser.add_argument('--mode', choices=['indexed', 'unindexed'], required=True)
+    parser.add_argument('--quick-check', action='store_true')
     args = parser.parse_args()
     if not 1 <= args.episodes <= min(args.library_size, 100) or args.library_size > 100000:
         parser.error('invalid synthetic fixture size')

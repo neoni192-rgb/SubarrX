@@ -4,6 +4,7 @@ import logging
 import os
 import pickle
 import re
+import stat
 
 from app.config import settings
 from app.database import (TableArrInstances, TableEpisodes, TableMovies, TableSportsEvents, database,
@@ -115,8 +116,10 @@ def embedded_track_language(track, und_default_language=None):
 
 
 def embedded_subs_reader(file, file_size, episode_file_id=None, movie_file_id=None, use_cache=True,
-                         arr_instance_id=None, *, sports_event_id=None):
+                         arr_instance_id=None, *, sports_event_id=None, verified_cache=False):
     sports = {'sports_event_id': sports_event_id} if sports_event_id is not None else {}
+    if verified_cache:
+        sports['verified_cache'] = True
     data = parse_video_metadata(file, file_size, episode_file_id, movie_file_id, use_cache=use_cache,
                                 arr_instance_id=arr_instance_id, **sports)
     return embedded_subtitles_from_metadata(data)
@@ -363,8 +366,30 @@ def subtitles_sync_references(subtitles_path, sonarr_episode_id=None, radarr_mov
     return references_dict
 
 
+def _local_probe_identity(file):
+    """Conservative local-file stat fingerprint, not a content hash."""
+    if file.lower().startswith(('http:', 'https:')) or file.lower().endswith('.strm'):
+        return None
+    try:
+        info = os.stat(file)
+        if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+            return None
+        return (1, os.path.realpath(file), info.st_dev, info.st_ino,
+                info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    except OSError:
+        return None
+
+
+def _verified_episode_cache(cached, identity, parser, file_id, file_size):
+    return (identity is not None and isinstance(cached, dict)
+            and cached.get('local_probe_identity') == identity
+            and cached.get('file_id') == file_id
+            and cached.get('file_size') == file_size
+            and isinstance(cached.get(parser), dict) and bool(cached[parser]))
+
+
 def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=None, use_cache=True,
-                         arr_instance_id=None, *, sports_event_id=None):
+                         arr_instance_id=None, *, sports_event_id=None, verified_cache=False):
     """
     This function return the video file properties as parsed by knowit using ffprobe or mediainfo using the cached
     value by default.
@@ -404,6 +429,13 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
     }
 
     embedded_subs_parser = settings.general.embedded_subtitles_parser
+    # Only explicitly requested series Quick Scan uses the stronger contract.
+    identity = None
+    if verified_cache:
+        if episode_file_id and arr_instance_id is not None and movie_file_id is None:
+            identity = _local_probe_identity(file)
+        if identity is None:
+            use_cache = False
 
     if use_cache:
         # Get the actual cache value form database
@@ -434,7 +466,12 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
         else:
             # Check if file size and file id matches and if so, we return the cached value if available for the
             # desired parser
-            if cached_value['file_size'] == file_size and cached_value['file_id'] in [episode_file_id, movie_file_id]:
+            if verified_cache:
+                if _verified_episode_cache(cached_value, identity, embedded_subs_parser,
+                                           episode_file_id, file_size):
+                    return cached_value
+            elif (isinstance(cached_value, dict) and cached_value.get('file_size') == file_size
+                  and cached_value.get('file_id') in [episode_file_id, movie_file_id]):
                 if embedded_subs_parser in cached_value and cached_value[embedded_subs_parser]:
                     return cached_value
                 else:
@@ -488,6 +525,10 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
         logging.error("BAZARR require ffmpeg/ffprobe or mediainfo, please install it and make sure to choose it in "
                       "Settings-->Subtitles.")
         return None
+
+    # Do not certify a file that changed while it was being probed.
+    if verified_cache and identity is not None and _local_probe_identity(file) == identity:
+        data['local_probe_identity'] = identity
 
     # we write to db the result and return the newly cached ffprobe dict
     if episode_file_id:

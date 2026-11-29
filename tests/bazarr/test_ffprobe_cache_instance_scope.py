@@ -148,3 +148,72 @@ def test_the_movie_cache_is_scoped_too(schema_session, monkeypatch):
                                    arr_instance_id=2, use_cache=True)
 
     assert data['ffprobe']['subtitle'][0]['name'] == 'second'
+
+
+
+def test_verified_cache_requires_local_identity(two_instances, monkeypatch, tmp_path):
+    import os
+    from utilities import binaries
+    from utilities import video_analyzer as va
+
+    file = tmp_path / 'sample.mkv'
+    file.write_bytes(b'old')
+    calls = []
+
+    def probe(**kwargs):
+        calls.append(kwargs['video_path'])
+        return {'subtitle': [{'name': 'fresh'}]}
+
+    monkeypatch.setattr(va, 'know', probe)
+    monkeypatch.setattr(binaries, 'get_binary', lambda name: '/usr/bin/' + name)
+
+    def scan(owner=1, cache=True):
+        return va.parse_video_metadata(str(file), 111, episode_file_id=500,
+                                       arr_instance_id=owner, use_cache=cache,
+                                       verified_cache=True)
+
+    # Legacy cache has no identity and must not satisfy Quick Scan.
+    assert scan()['ffprobe']['subtitle'][0]['name'] == 'fresh'
+    assert len(calls) == 1
+    assert scan()['local_probe_identity'] == va._local_probe_identity(str(file))
+    assert len(calls) == 1
+    # Same size, same Arr id, preserved mtime: replacement changes inode/ctime.
+    replacement = tmp_path / 'replacement.mkv'
+    replacement.write_bytes(b'new')
+    old = file.stat()
+    os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+    os.replace(replacement, file)
+    scan()
+    assert len(calls) == 2
+    # A different owner must not borrow this verified cache.
+    scan(owner=2)
+    assert len(calls) == 3
+    scan(owner=2)
+    assert len(calls) == 3
+    # Explicit deep probe must bypass a verified cache.
+    scan(owner=2, cache=False)
+    assert len(calls) == 4
+
+
+def test_verified_cache_does_not_certify_changed_file(two_instances, monkeypatch, tmp_path):
+    from utilities import binaries
+    from utilities import video_analyzer as va
+
+    file = tmp_path / 'sample.mkv'
+    file.write_bytes(b'original')
+
+    def probe(**kwargs):
+        file.write_bytes(b'changed-during-probe')
+        return {'subtitle': [{'name': 'fresh'}]}
+
+    monkeypatch.setattr(va, 'know', probe)
+    monkeypatch.setattr(binaries, 'get_binary', lambda name: '/usr/bin/' + name)
+    data = va.parse_video_metadata(str(file), 111, episode_file_id=500,
+                                   arr_instance_id=1, verified_cache=True)
+    assert 'local_probe_identity' not in data
+    assert va._local_probe_identity(str(tmp_path / 'missing.mkv')) is None
+    assert va._local_probe_identity(str(tmp_path)) is None
+    assert va._local_probe_identity('https://example.invalid/video') is None
+    stream = tmp_path / 'sample.strm'
+    stream.write_text('https://example.invalid/video')
+    assert va._local_probe_identity(str(stream)) is None

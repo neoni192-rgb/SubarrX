@@ -1,0 +1,43 @@
+name: Neoni Quick Scan
+on:
+  push:
+    branches: [neoni/perf-003-quick-scan]
+  pull_request:
+    branches: [neoni/perf-002-benchmark]
+    paths:
+      - bazarr/utilities/video_analyzer.py
+      - bazarr/subtitles/indexer/series.py
+      - bazarr/api/series/series.py
+      - scripts/benchmarks/**
+      - tests/bazarr/test_ffprobe_cache_instance_scope.py
+      - tests/bazarr/test_standard_job_actions.py
+      - .github/workflows/neoni-quick-scan.yml
+permissions:
+  contents: read
+jobs:
+  quick-scan-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build isolated test runtime
+        run: |
+          docker build -t bazarr-perf-test:2.7.2 - <<'EOF'
+          FROM ghcr.io/lavx/bazarr@sha256:62da4872e5e37e1fc7837e5a1a5da6672a7296fedb187a45cbd25fd76a356c88
+          RUN python3 -m pip install --no-cache-dir pytest==9.0.2
+          EOF
+      - name: Cache and queued scan regression
+        run: |
+          docker run --rm --network none --no-healthcheck -e PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint /usr/local/bin/python3 --mount "type=bind,source=$PWD,target=/src,readonly" \
+            -w /src bazarr-perf-test:2.7.2 -m pytest -p no:cacheprovider -q \
+            tests/bazarr/test_ffprobe_cache_instance_scope.py tests/bazarr/test_standard_job_actions.py \
+            -k 'cache or scan_disk or quick_scan'
+      - name: Real synthetic MKV scan assertion
+        run: |
+          docker run --rm --network none --no-healthcheck -e PYTHONDONTWRITEBYTECODE=1 \
+            --entrypoint /usr/local/bin/python3 --mount "type=bind,source=$PWD,target=/src,readonly" \
+            ghcr.io/lavx/bazarr@sha256:62da4872e5e37e1fc7837e5a1a5da6672a7296fedb187a45cbd25fd76a356c88 \
+            /src/scripts/benchmarks/series_scan.py --mode indexed --episodes 12 --quick-check

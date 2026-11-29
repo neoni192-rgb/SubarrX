@@ -31,7 +31,8 @@ from arr_instances.resolution import scoped
 gc.enable()
 
 
-def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_id=None, ownership_index=None):
+def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_id=None, ownership_index=None,
+                    *, verified_cache=False):
     logging.debug(f'BAZARR started subtitles indexing for this file: {reversed_path}')  # noqa: G004
     actual_subtitles = []
     # The owning instance decides everything below: which per-instance
@@ -73,11 +74,12 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
                 logging.exception(f"BAZARR error when trying to select this episode from database: {reversed_path}")  # noqa: G004
             else:
                 try:
+                    cache_options = {'verified_cache': True} if verified_cache else {}
                     subtitle_languages = embedded_subs_reader(reversed_path,
                                                               file_size=item.file_size,
                                                               episode_file_id=item.episode_file_id,
                                                               use_cache=use_cache,
-                                                              arr_instance_id=owner_instance_id)
+                                                              arr_instance_id=owner_instance_id, **cache_options)
                     for subtitle_language, subtitle_forced, subtitle_hi, subtitle_codec in subtitle_languages:
                         try:
                             # A track whose format the parser cannot name has no
@@ -488,7 +490,7 @@ def series_full_scan_subtitles(job_id=None, use_cache=None, wait_for_completion=
     gc.collect()
 
 
-def series_scan_subtitles(no, arr_instance_id=None):
+def series_scan_subtitles(no, arr_instance_id=None, *, quick=False):
     episodes = database.execute(
         scoped(
             select(TableEpisodes.path, TableEpisodes.arr_instance_id)
@@ -502,10 +504,11 @@ def series_scan_subtitles(no, arr_instance_id=None):
         store_subtitles(episode.path,
                         path_mappings.path_replace_instance(episode.path,
                                                             episode.arr_instance_id, 'series'),
-                        use_cache=False, arr_instance_id=episode.arr_instance_id, ownership_index=ownership_index)
+                        use_cache=quick, arr_instance_id=episode.arr_instance_id, ownership_index=ownership_index,
+                        **({'verified_cache': True} if quick else {}))
 
 
-def series_scan_disk(series_id, arr_instance_id=None, job_id=None):
+def series_scan_disk(series_id, arr_instance_id=None, job_id=None, *, quick=False):
     """Scan disk for one series from its detail page, as a queued job.
 
     The request used to run the whole scan itself, one ffprobe pass per
@@ -513,8 +516,9 @@ def series_scan_disk(series_id, arr_instance_id=None, job_id=None):
     reported nothing while it did.
     """
     if not job_id:
-        return jobs_queue.add_job_from_function("Scanning disk for series subtitles", is_progress=False,
-                                               return_existing=True)
+        return jobs_queue.add_job_from_function(
+            "Quick scanning series subtitles" if quick else "Scanning disk for series subtitles", is_progress=False,
+            return_existing=True)
 
     from app.job_errors import reason_of
     from app.jobs_queue import JobFailed
@@ -524,9 +528,10 @@ def series_scan_disk(series_id, arr_instance_id=None, job_id=None):
                TableShows.arr_instance_id, arr_instance_id)).first()
     if not show:
         raise JobFailed(f"Scanning disk failed: series {series_id} is no longer in the library")
-    jobs_queue.update_job_name(job_id=job_id, new_job_name=f"Scanning disk for {show.title}")
+    scan_label = "Quick scanning" if quick else "Scanning disk for"
+    jobs_queue.update_job_name(job_id=job_id, new_job_name=f"{scan_label} {show.title}")
     try:
-        series_scan_subtitles(series_id, arr_instance_id=arr_instance_id)
+        series_scan_subtitles(series_id, arr_instance_id=arr_instance_id, **({'quick': True} if quick else {}))
     except Exception as error:
         raise JobFailed(f"Scanning disk for {show.title} failed: {reason_of(error)}") from error
     event_stream(type='series', payload=series_id)
