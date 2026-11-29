@@ -280,6 +280,7 @@ jobs:
   propose-lock:
     needs: [prepare]
     if: >-
+      github.repository == 'LavX/bazarr' &&
       github.event_name == 'workflow_run' &&
       needs.prepare.outputs.lock_resolved == 'true'
     permissions:

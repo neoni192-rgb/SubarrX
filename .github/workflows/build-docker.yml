@@ -37,6 +37,7 @@ jobs:
   # Build Frontend (cached via GitHub Actions cache)
   # ==========================================================================
   build-frontend:
+    if: github.repository == 'LavX/bazarr'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -70,6 +71,7 @@ jobs:
   # Build and Push Bazarr Image
   # ==========================================================================
   build-and-push:
+    if: github.repository == 'LavX/bazarr'
     needs: [build-frontend]
     runs-on: ubuntu-latest
     permissions:
