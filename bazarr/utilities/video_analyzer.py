@@ -119,6 +119,10 @@ class QuickScanAborted(RuntimeError):
     """A verified scan could not safely publish its observation."""
 
 
+class QuickScanMissingFile(QuickScanAborted):
+    """A local video is absent while its parent directory is available."""
+
+
 class QuickScanVideoChanged(QuickScanAborted):
     """File changed before metadata publication; a fresh observation is safe."""
 
@@ -395,6 +399,30 @@ def _local_probe_identity(file):
         return None
 
 
+def _verified_local_probe_identity(file):
+    """Strict fingerprint: only a confirmed identity mismatch is retryable."""
+    if not file or not os.path.isabs(file) or file.lower().endswith('.strm'):
+        raise QuickScanAborted("Quick Scan needs a verifiable local video; check path mappings")
+    try:
+        info = os.stat(file)
+        resolved = os.path.realpath(file, strict=True)
+    except FileNotFoundError:
+        try:
+            parent = os.stat(os.path.dirname(file))
+        except OSError:
+            raise QuickScanAborted("Quick Scan video directory is unavailable; check storage and mappings") from None
+        if not stat.S_ISDIR(parent.st_mode):
+            raise QuickScanAborted("Quick Scan video directory is unavailable; check storage and mappings")
+        raise QuickScanMissingFile("Quick Scan video is unavailable; synchronize with Sonarr") from None
+    except PermissionError:
+        raise QuickScanAborted("Quick Scan video storage permission denied") from None
+    except OSError:
+        raise QuickScanAborted("Quick Scan video storage I/O or device error") from None
+    if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+        raise QuickScanAborted("Quick Scan needs a verifiable regular local video")
+    return (1, resolved, info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def _verified_episode_cache(cached, identity, parser, file_id, file_size):
     return (identity is not None and isinstance(cached, dict)
             and cached.get('local_probe_identity') == identity
@@ -448,10 +476,9 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
     # Only explicitly requested series Quick Scan uses the stronger contract.
     identity = None
     if verified_cache:
-        if episode_file_id and arr_instance_id is not None and movie_file_id is None:
-            identity = _local_probe_identity(file)
-        if identity is None:
-            use_cache = False
+        if not episode_file_id or arr_instance_id is None or movie_file_id is not None:
+            raise QuickScanAborted("Quick Scan requires owned episode file metadata")
+        identity = _verified_local_probe_identity(file)
 
     if use_cache:
         # Get the actual cache value form database
@@ -485,7 +512,7 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
             if verified_cache:
                 if _verified_episode_cache(cached_value, identity, embedded_subs_parser,
                                            episode_file_id, file_size):
-                    if _local_probe_identity(file) != identity:
+                    if _verified_local_probe_identity(file) != identity:
                         raise QuickScanVideoChanged("Video changed while reading Quick Scan cache; rescan required")
                     return cached_value
             elif (isinstance(cached_value, dict) and cached_value.get('file_size') == file_size
@@ -520,7 +547,7 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
             logging.exception(f"Failed to read content of .strm file: {file}")  # noqa: G004
 
     # see if file exists (perhaps offline)
-    if not video_path.lower().startswith('http') and not os.path.exists(video_path):
+    if not verified_cache and not video_path.lower().startswith('http') and not os.path.exists(video_path):
         logging.error(f'Video file "{video_path}" cannot be found for analysis')  # noqa: G004
         return None
 
@@ -547,7 +574,7 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
     # Reject the observation before even the legacy cache can see it.
     # Returning None would look like an empty embedded subtitle listing.
     if verified_cache and identity is not None:
-        if _local_probe_identity(file) != identity:
+        if _verified_local_probe_identity(file) != identity:
             raise QuickScanVideoChanged("Video changed during Quick Scan probe; rescan required")
         data['local_probe_identity'] = identity
 

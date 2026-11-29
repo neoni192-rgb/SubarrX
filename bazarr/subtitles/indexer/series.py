@@ -5,8 +5,7 @@ import os
 import logging
 import ast
 import pickle
-import stat
-from collections import Counter
+from collections import Counter, defaultdict
 from threading import Lock
 
 from subliminal_patch import core, search_external_subtitles
@@ -19,8 +18,8 @@ from app.config import settings
 from utilities.helper import get_subtitle_destination_folder, get_target_folder
 from subtitles.tools.subsync_engines import SyncOutputOwnerIndex, subtitle_write_locks
 from utilities.path_mappings import path_mappings
-from utilities.video_analyzer import (embedded_subs_reader, _local_probe_identity, QuickScanAborted,
-                                      QuickScanVideoChanged)
+from utilities.video_analyzer import (embedded_subs_reader, _verified_local_probe_identity, QuickScanAborted,
+                                      QuickScanMissingFile, QuickScanVideoChanged)
 from app.event_handler import event_stream
 from subtitles.indexer.utils import add_sync_engine_outputs, add_combined_outputs, guess_external_subtitles, \
     get_external_subtitles_path, normalize_subtitle_language_variant, subtitle_language_with_sync_modifier, \
@@ -61,51 +60,45 @@ def _quick_scan_snapshot(session, original_path, owner, *, lock=False):
     return instance, rows
 
 
-class QuickScanMissingFile(QuickScanAborted):
-    """A named local file is absent in an otherwise accessible directory."""
-
-
-def _require_quick_video(path):
-    # Do not treat permission errors, missing directories, remote streams or
-    # device failures as a harmless renamed episode.
-    if not path or not os.path.isabs(path) or path.lower().endswith('.strm'):
-        raise QuickScanAborted("Quick Scan needs a verifiable local video; check path mappings")
-    try:
-        info = os.stat(path)
-    except FileNotFoundError:
-        parent = os.path.dirname(path)
-        try:
-            parent_info = os.stat(parent)
-        except OSError:
-            raise QuickScanAborted("Quick Scan video directory is unavailable; check storage and mappings") from None
-        if not stat.S_ISDIR(parent_info.st_mode):
-            raise QuickScanAborted("Quick Scan video directory is unavailable; check storage and mappings")
-        raise QuickScanMissingFile("Quick Scan video is unavailable; synchronize with Sonarr") from None
-    except OSError:
-        raise QuickScanAborted("Quick Scan cannot access video storage; check permissions and mappings") from None
-    if not stat.S_ISREG(info.st_mode):
-        raise QuickScanAborted("Quick Scan video is not a regular file")
-
-
-def _quick_scan_observation(original_path, reversed_path, owner):
-    _require_quick_video(reversed_path)
-    identity = _local_probe_identity(reversed_path)
-    if identity is None:
-        raise QuickScanAborted("Quick Scan needs a verifiable local video; use Deep Scan")
-    if path_mappings.path_replace_instance(original_path, owner, 'series') != reversed_path:
+def _quick_scan_context(original_path, reversed_path, owner):
+    if owner is None:
+        raise QuickScanAborted("Quick Scan requires an explicit owner")
+    if not original_path or path_mappings.path_replace_instance(original_path, owner, 'series') != reversed_path:
         raise QuickScanAborted("Quick Scan path mapping changed; rescan required")
-    # Settings may change while external and embedded tracks are being collected.
-    return (identity, repr(path_mappings.path_mapping_series),
+    return (repr(path_mappings.path_mapping_series),
             repr(tuple(getattr(settings.general, key) for key in (
                 'use_embedded_subs', 'embedded_subtitles_parser', 'ignore_pgs_subs',
                 'ignore_vobsub_subs', 'ignore_ass_subs', 'default_und_embedded_subtitles_lang',
                 'single_language', 'subfolder', 'subfolder_custom'))))
 
 
+def _quick_scan_scope(original_path, reversed_path, owner):
+    context = _quick_scan_context(original_path, reversed_path, owner)
+    snapshot = _quick_scan_snapshot(database, original_path, owner)
+    return snapshot, context
+
+
+def _check_quick_scope(original_path, reversed_path, owner, scope):
+    if _quick_scan_scope(original_path, reversed_path, owner) != scope:
+        raise QuickScanAborted("Quick Scan owner, episode metadata or mapping changed; rescan required")
+
+
+def _quick_scan_observation(original_path, reversed_path, owner):
+    context = _quick_scan_context(original_path, reversed_path, owner)
+    return (_verified_local_probe_identity(reversed_path), *context)
+
+
 def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_id=None, ownership_index=None,
-                    *, verified_cache=False):
+                    *, verified_cache=False, quick_scope=None):
     if verified_cache:
-        _require_quick_video(reversed_path)
+        if quick_scope is None:
+            quick_scope = _quick_scan_scope(original_path, reversed_path, arr_instance_id)
+        _check_quick_scope(original_path, reversed_path, arr_instance_id, quick_scope)
+        try:
+            _verified_local_probe_identity(reversed_path)
+        except (QuickScanMissingFile, QuickScanVideoChanged):
+            _check_quick_scope(original_path, reversed_path, arr_instance_id, quick_scope)
+            raise
     elif not reversed_path or not os.path.exists(reversed_path):
         return []
     destination = os.path.join(get_target_folder(reversed_path, create=False) or os.path.dirname(reversed_path),
@@ -114,12 +107,17 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
     # share the existing re-entrant subtitle destination coordinator. Keep the
     # probe and the publication together for the same physical media.
     with subtitle_write_locks(reversed_path, destination):
-        return _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id,
-                                ownership_index, verified_cache=verified_cache)
+        try:
+            return _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id,
+                                    ownership_index, verified_cache=verified_cache, quick_scope=quick_scope)
+        except (QuickScanMissingFile, QuickScanVideoChanged):
+            if verified_cache:
+                _check_quick_scope(original_path, reversed_path, arr_instance_id, quick_scope)
+            raise
 
 
 def _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id, ownership_index,
-                     *, verified_cache):
+                     *, verified_cache, quick_scope=None):
     logging.debug(f'BAZARR started subtitles indexing for this file: {reversed_path}')  # noqa: G004
     actual_subtitles = []
     # The owning instance decides everything below: which per-instance
@@ -151,13 +149,16 @@ def _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id, o
     if verified_cache:
         if arr_instance_id is None:
             raise QuickScanAborted("Quick Scan requires an explicit owner")
+        _check_quick_scope(original_path, reversed_path, owner_instance_id, quick_scope)
+        snapshot, context = quick_scope
         observation = _quick_scan_observation(original_path, reversed_path, owner_instance_id)
-        snapshot = _quick_scan_snapshot(database, original_path, owner_instance_id)
+        if observation[1:] != context:
+            raise QuickScanAborted("Quick Scan mapping or settings changed; rescan required")
 
     # Languages of embedded subtitle tracks detected on this pass. Used after
     # indexing to record a source-quality history entry (action=7) per language.
     embedded_languages = []
-    if os.path.exists(reversed_path):
+    if verified_cache or os.path.exists(reversed_path):
         if settings.general.use_embedded_subs:
             logging.debug("BAZARR is trying to index embedded subtitles.")
             item = database.execute(
@@ -320,9 +321,6 @@ def _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id, o
             else:
                 logging.debug(f"BAZARR haven't been able to update existing subtitles to DB: {actual_subtitles}")  # noqa: G004
     else:
-        if verified_cache:
-            _require_quick_video(reversed_path)
-            raise QuickScanVideoChanged("Quick Scan video disappeared; rescan required")
         logging.debug("BAZARR this file doesn't seems to exist or isn't accessible.")
 
     logging.debug(f'BAZARR ended subtitles indexing for this file: {reversed_path}')  # noqa: G004
@@ -660,9 +658,12 @@ def series_scan_subtitles(no, arr_instance_id=None, *, quick=False, progress=Non
 
 
 def _series_scan_subtitles(no, arr_instance_id=None, *, quick=False, progress=None):
+    columns = (TableEpisodes.path, TableEpisodes.arr_instance_id)
+    if quick:
+        columns += (TableEpisodes.id,)
     episodes = database.execute(
         scoped(
-            select(TableEpisodes.path, TableEpisodes.arr_instance_id)
+            select(*columns)
             .where(TableEpisodes.sonarrSeriesId == no)
             .order_by(TableEpisodes.sonarrEpisodeId),
             TableEpisodes.arr_instance_id, arr_instance_id))\
@@ -682,27 +683,32 @@ def _series_scan_subtitles(no, arr_instance_id=None, *, quick=False, progress=No
         raise QuickScanAborted("Quick Scan has no episode files to scan")
     # The publication transaction already updates every episode sharing the
     # same owner and database path. Count episodes, but probe each group once.
-    groups = Counter((ep.arr_instance_id, ep.path) for ep in episodes)
+    groups = defaultdict(set)
+    for ep in episodes:
+        groups[(ep.arr_instance_id, ep.path)].add(ep.id)
     skipped = Counter()
     scanned = 0
     total = len(episodes)
     if progress:
         progress(0, total, "Checking episode files")
-    for (owner, path), count in groups.items():
+    for (owner, path), episode_ids in groups.items():
+        count = len(episode_ids)
         if owner != arr_instance_id:
             raise QuickScanAborted("Quick Scan owner changed; rescan required")
         if progress:
             progress(scanned + sum(skipped.values()), total, "Scanning episode files")
+        local_path = path_mappings.path_replace_instance(path, owner, 'series') if path else None
+        scope = _quick_scan_scope(path, local_path, owner)
+        if {row.id for row in scope[0][1]} != episode_ids:
+            raise QuickScanAborted("Quick Scan episode group changed; rescan required")
         try:
             # Retry only a typed pre-publication file change, never a database,
             # owner, mapping, parser or filesystem infrastructure failure.
-            local_path = path_mappings.path_replace_instance(path, owner, 'series') if path else None
             for attempt in range(2):
-                if path and path_mappings.path_replace_instance(path, owner, 'series') != local_path:
-                    raise QuickScanAborted("Quick Scan path mapping changed; rescan required")
+                # store_subtitles revalidates the pinned scope before every attempt.
                 try:
                     store_subtitles(path, local_path, use_cache=True, arr_instance_id=owner,
-                                    ownership_index=ownership_index, verified_cache=True)
+                                    ownership_index=ownership_index, verified_cache=True, quick_scope=scope)
                     break
                 except QuickScanVideoChanged:
                     if attempt:
@@ -710,13 +716,15 @@ def _series_scan_subtitles(no, arr_instance_id=None, *, quick=False, progress=No
                     if progress:
                         progress(scanned + sum(skipped.values()), total, "Retrying changed video")
         except QuickScanMissingFile:
+            _check_quick_scope(path, local_path, owner, scope)
             skipped['missing_file'] += count
         except QuickScanVideoChanged:
+            _check_quick_scope(path, local_path, owner, scope)
             skipped['changed_video'] += count
         else:
             scanned += count
         if progress:
-            progress(scanned + sum(skipped.values()), total, f"Scanned {scanned}/{total}; skipped {sum(skipped.values())}")
+            progress(scanned + sum(skipped.values()), total, f"Scanned {scanned}/{total}; skipped {sum(skipped.values())} (initial episode list)")
     return {'total': total, 'scanned': scanned, 'skipped': sum(skipped.values()), 'reasons': dict(skipped)}
 
 
@@ -760,7 +768,8 @@ def series_scan_disk(series_id, arr_instance_id=None, job_id=None, *, quick=Fals
         message = (f"Scanned {report['scanned']}/{report['total']} episodes; skipped {report['skipped']}. "
                    f"Missing files: {report['reasons'].get('missing_file', 0)}; "
                    f"changed videos: {report['reasons'].get('changed_video', 0)}. "
-                   "Previous subtitle state retained for skipped episodes. Synchronize with Sonarr and retry.")
+                   "Counts refer to the initial episode list. Previous subtitle state retained for skipped episodes. "
+                   "Synchronize with Sonarr and retry.")
         if not report['scanned']:
             raise JobFailed(message, reason="quick_scan_no_available_files", returned_value=report)
         jobs_queue.set_job_warning(job_id, {'reason': 'quick_scan_partial', 'message': message, **report})

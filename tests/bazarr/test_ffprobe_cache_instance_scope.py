@@ -530,3 +530,143 @@ def test_quick_scan_cancellation_preserves_unvisited_file(quick_publication, mon
     assert after[1] == before[0][1]
     assert {row.episode_id for row in history} == {1, 3}
     assert q.probes == [str(q.video)]
+
+@pytest.mark.parametrize("change", ["mapping", "owner"])
+@pytest.mark.parametrize("phase", ["initial_stat", "after_probe", "before_publication"])
+def test_quick_scan_scope_change_cannot_be_hidden_by_missing_file(quick_publication, monkeypatch, change, phase):
+    from sqlalchemy import update
+    q = quick_publication
+    before = q.evidence()
+    other = q.video.with_name('different.mkv')
+    other.write_bytes(b'new file')
+    real_stat = q.va.os.stat
+    real_probe = q.va.know
+    triggered = False
+
+    def mutate():
+        nonlocal triggered
+        assert not triggered
+        triggered = True
+        q.video.unlink()
+        if change == 'mapping':
+            q.mapping[0] = str(other)
+        else:
+            with q.engine.begin() as con:
+                con.execute(update(TableArrInstances).where(TableArrInstances.id == 1).values(enabled=0))
+
+    def initial_stat(path, *args, **kwargs):
+        if not triggered and str(path) == str(q.video):
+            mutate()
+        return real_stat(path, *args, **kwargs)
+
+    def probe(**kwargs):
+        result = real_probe(**kwargs)
+        mutate()
+        return result
+
+    def external(*args, **kwargs):
+        mutate()
+        return {}
+
+    if phase == 'initial_stat':
+        monkeypatch.setattr(q.va.os, 'stat', initial_stat)
+    elif phase == 'after_probe':
+        monkeypatch.setattr(q.va, 'know', probe)
+    else:
+        monkeypatch.setattr(q.series, 'search_external_subtitles', external)
+    with pytest.raises(q.va.QuickScanAborted, match='mapping changed|owner or episode changed') as error:
+        q.series.series_scan_subtitles(1, 1, quick=True)
+    assert type(error.value) is q.va.QuickScanAborted
+    assert triggered and q.evidence() == before and not q.events
+    assert len(q.probes) == (0 if phase == 'initial_stat' else 1)
+
+
+@pytest.mark.parametrize("kind", ["permission", "eio"])
+@pytest.mark.parametrize("phase", ["probe_recheck", "cache_recheck", "publication_recheck"])
+def test_quick_scan_storage_error_is_neither_retry_nor_skip(quick_publication, monkeypatch, kind, phase):
+    import errno
+    q = quick_publication
+    if phase == 'cache_recheck':
+        q.scan()
+        q.probes.clear()
+        q.events.clear()
+    before = q.evidence()
+    real_stat = q.va.os.stat
+    real_probe = q.va.know
+    real_cache = q.va._verified_episode_cache
+    armed = False
+    faults = []
+
+    def stat_video(path, *args, **kwargs):
+        if armed and str(path) == str(q.video):
+            faults.append(path)
+            if kind == 'permission':
+                raise PermissionError(errno.EACCES, 'synthetic')
+            raise OSError(errno.EIO, 'synthetic')
+        return real_stat(path, *args, **kwargs)
+
+    def probe(**kwargs):
+        nonlocal armed
+        result = real_probe(**kwargs)
+        armed = True
+        return result
+
+    def cache(*args):
+        nonlocal armed
+        result = real_cache(*args)
+        if result:
+            armed = True
+        return result
+
+    def external(*args, **kwargs):
+        nonlocal armed
+        armed = True
+        return {}
+
+    monkeypatch.setattr(q.va.os, 'stat', stat_video)
+    if phase == 'probe_recheck':
+        monkeypatch.setattr(q.va, 'know', probe)
+    elif phase == 'cache_recheck':
+        monkeypatch.setattr(q.va, '_verified_episode_cache', cache)
+    else:
+        monkeypatch.setattr(q.series, 'search_external_subtitles', external)
+    with pytest.raises(q.va.QuickScanAborted, match='permission denied|I/O or device error') as error:
+        q.series.series_scan_subtitles(1, 1, quick=True)
+    assert type(error.value) is q.va.QuickScanAborted
+    assert len(faults) == 1 and q.evidence() == before and not q.events
+    assert len(q.probes) == (0 if phase == 'cache_recheck' else 1)
+
+
+def test_quick_scan_rejects_changed_group_before_counting_it(quick_publication):
+    q = quick_publication
+    before = q.evidence()
+
+    def progress(value, total, message):
+        if message == 'Checking episode files':
+            with q.engine.begin() as con:
+                con.execute(TableEpisodes.__table__.insert(), dict(
+                    id=4, arr_instance_id=1, series_id=1, sonarrSeriesId=1, sonarrEpisodeId=4,
+                    path=q.path, title='New', season=1, episode=4, episode_file_id=500, file_size=8,
+                    subtitles='[]', missing_subtitles="['en']", ffprobe_cache=_cached(500, 8)))
+
+    with pytest.raises(q.va.QuickScanAborted, match='episode group changed'):
+        q.series.series_scan_subtitles(1, 1, quick=True, progress=progress)
+    after = q.evidence()
+    assert after[0][:3] == before[0] and len(after[0]) == 4
+    assert after[1] == before[1] and not q.probes and not q.events
+
+
+def test_quick_scan_missing_after_probe_without_scope_change_is_not_retried(quick_publication, monkeypatch):
+    q = quick_publication
+    real_probe = q.va.know
+    before = q.evidence()
+
+    def probe(**kwargs):
+        result = real_probe(**kwargs)
+        q.video.unlink()
+        return result
+
+    monkeypatch.setattr(q.va, 'know', probe)
+    report = q.series.series_scan_subtitles(1, 1, quick=True)
+    assert report == dict(total=2, scanned=0, skipped=2, reasons={'missing_file': 2})
+    assert q.probes == [str(q.video)] and q.evidence() == before and not q.events
