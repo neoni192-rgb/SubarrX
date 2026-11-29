@@ -115,6 +115,10 @@ def embedded_track_language(track, und_default_language=None):
     return und_default_language or None
 
 
+class QuickScanAborted(RuntimeError):
+    """A verified scan could not safely publish its observation."""
+
+
 def embedded_subs_reader(file, file_size, episode_file_id=None, movie_file_id=None, use_cache=True,
                          arr_instance_id=None, *, sports_event_id=None, verified_cache=False):
     sports = {'sports_event_id': sports_event_id} if sports_event_id is not None else {}
@@ -122,6 +126,8 @@ def embedded_subs_reader(file, file_size, episode_file_id=None, movie_file_id=No
         sports['verified_cache'] = True
     data = parse_video_metadata(file, file_size, episode_file_id, movie_file_id, use_cache=use_cache,
                                 arr_instance_id=arr_instance_id, **sports)
+    if verified_cache and data is None:
+        raise QuickScanAborted("Quick Scan could not analyze the video; previous subtitle state retained")
     return embedded_subtitles_from_metadata(data)
 
 
@@ -469,8 +475,9 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
             if verified_cache:
                 if _verified_episode_cache(cached_value, identity, embedded_subs_parser,
                                            episode_file_id, file_size):
-                    if _local_probe_identity(file) == identity:
-                        return cached_value
+                    if _local_probe_identity(file) != identity:
+                        raise QuickScanAborted("Video changed while reading Quick Scan cache; rescan required")
+                    return cached_value
             elif (isinstance(cached_value, dict) and cached_value.get('file_size') == file_size
                   and cached_value.get('file_id') in [episode_file_id, movie_file_id]):
                 if embedded_subs_parser in cached_value and cached_value[embedded_subs_parser]:
@@ -527,8 +534,11 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
                       "Settings-->Subtitles.")
         return None
 
-    # Do not certify a file that changed while it was being probed.
-    if verified_cache and identity is not None and _local_probe_identity(file) == identity:
+    # Reject the observation before even the legacy cache can see it.
+    # Returning None would look like an empty embedded subtitle listing.
+    if verified_cache and identity is not None:
+        if _local_probe_identity(file) != identity:
+            raise QuickScanAborted("Video changed during Quick Scan probe; rescan required")
         data['local_probe_identity'] = identity
 
     # we write to db the result and return the newly cached ffprobe dict

@@ -208,12 +208,53 @@ def test_verified_cache_does_not_certify_changed_file(two_instances, monkeypatch
 
     monkeypatch.setattr(va, 'know', probe)
     monkeypatch.setattr(binaries, 'get_binary', lambda name: '/usr/bin/' + name)
-    data = va.parse_video_metadata(str(file), 111, episode_file_id=500,
-                                   arr_instance_id=1, verified_cache=True)
-    assert 'local_probe_identity' not in data
+    before = two_instances.execute(select(TableEpisodes.id, TableEpisodes.ffprobe_cache)
+                                   .order_by(TableEpisodes.id)).all()
+    with pytest.raises(va.QuickScanAborted, match="changed during"):
+        va.parse_video_metadata(str(file), 111, episode_file_id=500,
+                                arr_instance_id=1, verified_cache=True)
+    after = two_instances.execute(select(TableEpisodes.id, TableEpisodes.ffprobe_cache)
+                                  .order_by(TableEpisodes.id)).all()
+    assert before == after
     assert va._local_probe_identity(str(tmp_path / 'missing.mkv')) is None
     assert va._local_probe_identity(str(tmp_path)) is None
     assert va._local_probe_identity('https://example.invalid/video') is None
     stream = tmp_path / 'sample.strm'
     stream.write_text('https://example.invalid/video')
     assert va._local_probe_identity(str(stream)) is None
+
+@pytest.mark.parametrize("probe_failure", [False, True])
+def test_verified_cache_abort_preserves_subtitle_publication(two_instances, monkeypatch, tmp_path, probe_failure):
+    from utilities import binaries
+    from utilities import video_analyzer as va
+    from subtitles.indexer import series
+    from unittest.mock import Mock
+
+    file = tmp_path / 'sample.mkv'
+    file.write_bytes(b'original')
+    monkeypatch.setattr(series, 'database', two_instances)
+    monkeypatch.setattr(series.settings.general, 'use_embedded_subs', True, raising=False)
+    monkeypatch.setattr(binaries, 'get_binary', lambda name: '/usr/bin/' + name)
+
+    def probe(**kwargs):
+        if probe_failure:
+            raise va.KnowitException('synthetic failure')
+        file.write_bytes(b'replaced-during-probe')
+        return {'subtitle': [{'name': 'stale'}]}
+
+    monkeypatch.setattr(va, 'know', probe)
+    external = Mock()
+    missing = Mock()
+    history = Mock()
+    monkeypatch.setattr(series, 'search_external_subtitles', external)
+    monkeypatch.setattr(series, 'list_missing_subtitles', missing)
+    monkeypatch.setattr(series, '_log_embedded_history', history)
+    stmt = select(TableEpisodes.id, TableEpisodes.ffprobe_cache, TableEpisodes.subtitles,
+                  TableEpisodes.missing_subtitles).order_by(TableEpisodes.id)
+    before = two_instances.execute(stmt).all()
+    with pytest.raises(va.QuickScanAborted):
+        series.store_subtitles('/a/e.mkv', str(file), arr_instance_id=1, verified_cache=True)
+    assert two_instances.execute(stmt).all() == before
+    external.assert_not_called()
+    missing.assert_not_called()
+    history.assert_not_called()

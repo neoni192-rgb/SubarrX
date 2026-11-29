@@ -72,6 +72,9 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
                        TableEpisodes.arr_instance_id, owner_instance_id))\
                 .first()
             if not item:
+                if verified_cache:
+                    from utilities.video_analyzer import QuickScanAborted
+                    raise QuickScanAborted("Episode no longer exists; rescan required")
                 logging.exception(f"BAZARR error when trying to select this episode from database: {reversed_path}")  # noqa: G004
             else:
                 try:
@@ -103,6 +106,8 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
                         except Exception as error:
                             logging.debug("BAZARR unable to index this unrecognized language: %s (%s)", subtitle_language, error)
                 except Exception:
+                    if verified_cache:
+                        raise
                     logging.exception(
                         "BAZARR error when trying to analyze this %s file: %s" % (os.path.splitext(reversed_path)[1],  # noqa: G002
                                                                                   reversed_path))
