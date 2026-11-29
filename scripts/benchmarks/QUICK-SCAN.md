@@ -91,3 +91,45 @@ Prettier failure in Episodes/index.tsx (formatting adjusted in this revision)
 and seven E2E harness timeout failures, not yet established as regressions
 or unrelated flakes. Frontend build passed. Current revision requires new
 CI, further frontend behavior checks and review before acceptance.
+
+
+## Windows bind-mounted media validation (2026-11-29)
+
+The same extended regression was exercised with larger generated 30-second
+1280x720 MKVs, each 41,967,685 bytes, in an isolated Windows bind-mounted
+scratch directory. The temporary SQLite database remained in the container
+filesystem. No production media, configuration or database was mounted.
+The scratch media directory was removed after the run.
+
+Reproduce with the existing pinned runtime command, a fresh scratch-directory
+bind mount at /scratch, and these extra arguments:
+`--extended --larger-fixture --media-root /scratch`.
+The raw output is quick-scan-windows-media-results.json.
+
+| Phase | Wall ms | Knowit calls |
+| --- | ---: | ---: |
+| cold | 3223.467 | 12 |
+| repeat_manual | 2317.718 | 12 |
+| quick_seed | 2366.888 | 11 |
+| quick_hit | 524.718 | 0 |
+| quick_sidecar_removed | 535.624 | 0 |
+| quick_replaced | 848.309 | 1 |
+| deep_after_quick | 3472.296 | 12 |
+| quick_reseed | 2365.234 | 11 |
+| quick_ignore_ass | 554.674 | 0 |
+| quick_restore_ass | 514.842 | 0 |
+
+All ten phases passed; repeat Quick Scan was 6.62x faster than the
+post-Quick Deep Scan in this single run. This is evidence for a local
+Windows bind mount, not proof of production throughput or support for all
+network filesystems. Generated clips remain much smaller than full-length
+episodes. No backend or application behavior was changed in this follow-up.
+
+On HEAD 65cb01a11895b944eedf795a0a29658b32104082 dedicated hosted CI
+46235381187 passed (14 selected pytest cases, extended benchmark).
+Frontend checks, build and all three frontend test shards passed on
+46235381198, including the previously timed-out shard. This follow-up
+also parameterizes the existing frontend job-completion history test for
+Quick and Deep actions, checking their exact submitted form fields.
+That new frontend assertion requires its own CI evidence. It is not an
+end-to-end click test of the menu.

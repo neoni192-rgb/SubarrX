@@ -22,7 +22,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 def child(args):
-    with tempfile.TemporaryDirectory(prefix='bzp-scan-') as tmp:
+    from contextlib import ExitStack
+    with ExitStack() as scratch:
+        tmp = scratch.enter_context(tempfile.TemporaryDirectory(prefix='bzp-scan-'))
         root = pathlib.Path(tmp)
         config = root / 'config-root'
         for name in ('db', 'config', 'log', 'backup', 'cache', 'restore'):
@@ -40,16 +42,18 @@ def child(args):
         from utilities import video_analyzer as video
         from sonarr import history
         from subzero.language import Language
-        media = root / 'media'
-        media.mkdir()
+        media = pathlib.Path(scratch.enter_context(
+            tempfile.TemporaryDirectory(prefix='bzp-media-', dir=args.media_root))) if args.media_root else root / 'media'
+        media.mkdir(exist_ok=True)
         srt = root / 'embedded.srt'
         srt.write_text('1\n00:00:00,000 --> 00:00:00,900\nSynthetic subtitle.\n',
                        encoding='utf-8')
         template = root / 'sample.mkv'
         subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi',
-                        '-i', 'color=c=black:s=64x64:r=10:d=1',
+                        '-i', ('testsrc2=s=1280x720:r=24:d=30' if args.larger_fixture
+                               else 'color=c=black:s=64x64:r=10:d=1'),
                         '-i', str(srt), '-map', '0:v', '-map', '1:s',
-                        '-c:v', 'mpeg4', '-c:s', 'srt',
+                        '-c:v', 'mpeg4', '-q:v', '2', '-threads', '2', '-c:s', 'srt',
                         '-metadata:s:s:0', 'language=eng', str(template)],
                        check=True, timeout=30)
         if args.extended:
@@ -165,7 +169,7 @@ def child(args):
                 if phase == 'quick_sidecar_removed':
                     sidecar.unlink()
                 if phase == 'quick_replaced':
-                    replacement = root / 'replacement.mkv'
+                    replacement = media / 'replacement.mkv'
                     shutil.copyfile(template, replacement)
                     os.replace(replacement, first)
                     sidecar.write_text(srt.read_text(), encoding='utf-8')
@@ -212,7 +216,8 @@ def child(args):
         db.database.remove()
         db.engine.dispose()
         print(json.dumps(dict(mode=args.mode, episodes=args.episodes,
-                              library_size=args.library_size, results=output)), flush=True)
+                              library_size=args.library_size, fixture_bytes=template.stat().st_size,
+                              external_media_root=bool(args.media_root), results=output)), flush=True)
 
 
 def main():
@@ -222,6 +227,9 @@ def main():
     parser.add_argument('--mode', choices=['indexed', 'unindexed'], required=True)
     parser.add_argument('--quick-check', action='store_true')
     parser.add_argument('--extended', action='store_true')
+    parser.add_argument('--larger-fixture', action='store_true')
+    parser.add_argument('--media-root', type=pathlib.Path,
+                        help='Existing scratch directory; only a unique temporary subdirectory is used')
     args = parser.parse_args()
     if args.extended and (not args.quick_check or args.episodes < 3):
         parser.error('--extended requires --quick-check and at least three episodes')
