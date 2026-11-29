@@ -34,10 +34,10 @@ jobs:
             --entrypoint /usr/local/bin/python3 --mount "type=bind,source=$PWD,target=/src,readonly" \
             -w /src bazarr-perf-test:2.7.2 -m pytest -p no:cacheprovider -q \
             tests/bazarr/test_ffprobe_cache_instance_scope.py tests/bazarr/test_standard_job_actions.py \
-            -k 'cache or scan_disk or quick_scan'
+            -k 'cache or scan_disk or quick_scan or targeted_quick'
       - name: Real synthetic MKV scan assertion
         run: |
           docker run --rm --network none --no-healthcheck -e PYTHONDONTWRITEBYTECODE=1 \
             --entrypoint /usr/local/bin/python3 --mount "type=bind,source=$PWD,target=/src,readonly" \
             ghcr.io/lavx/bazarr@sha256:62da4872e5e37e1fc7837e5a1a5da6672a7296fedb187a45cbd25fd76a356c88 \
-            /src/scripts/benchmarks/series_scan.py --mode indexed --episodes 12 --quick-check
+            /src/scripts/benchmarks/series_scan.py --mode indexed --episodes 12 --quick-check --extended

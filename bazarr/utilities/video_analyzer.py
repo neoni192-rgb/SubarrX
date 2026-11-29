@@ -469,7 +469,8 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
             if verified_cache:
                 if _verified_episode_cache(cached_value, identity, embedded_subs_parser,
                                            episode_file_id, file_size):
-                    return cached_value
+                    if _local_probe_identity(file) == identity:
+                        return cached_value
             elif (isinstance(cached_value, dict) and cached_value.get('file_size') == file_size
                   and cached_value.get('file_id') in [episode_file_id, movie_file_id]):
                 if embedded_subs_parser in cached_value and cached_value[embedded_subs_parser]:

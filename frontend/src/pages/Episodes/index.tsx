@@ -395,7 +395,9 @@ const SeriesEpisodesView: FunctionComponent = () => {
                 </Menu.Item>
                 <Menu.Item
                   leftSection={<FontAwesomeIcon icon={faHardDrive} size="sm" />}
-                  disabled={!available || hasTask || series?.arr_instance_id == null}
+                  disabled={
+                    !available || hasTask || series?.arr_instance_id == null
+                  }
                   onClick={() => {
                     if (series && series.arr_instance_id != null) {
                       action({

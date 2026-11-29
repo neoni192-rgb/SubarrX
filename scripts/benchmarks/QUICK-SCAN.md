@@ -48,3 +48,46 @@ unsupported path types and explicit-owner API/dedup behavior. Forced/HI/ASS
 real-media fixtures, filesystem-specific behavior, full UI tests and
 concurrent scan regression still require review. Full upstream CI has known
 failures; no bypass or production deployment is authorized.
+
+
+## Extended validation (2026-11-29)
+
+The targeted scan wrapper now serializes Quick and Deep scans of the same
+upstream series id within the process, including legacy unscoped targeted
+calls. The bounded striped locks may serialize unrelated series that collide
+on a stripe. This does not cover scheduled full-library scans, direct
+store_subtitles callers, other series sharing the same physical file, or
+other processes. The cache hit also repeats the local stat check before
+returning. These measures reduce, but do not eliminate, concurrent mutation
+races.
+
+Reproduce the extended fixture by adding `--extended` to the Quick Scan
+benchmark command. Two episode rows share one file ID and physical MKV;
+the MKV contains English regular SRT, forced ASS and HI SRT tracks. The
+benchmark verifies exact embedded variant sets, sidecar removal/restoration,
+replacement, ASS policy changes and probe counts. The raw result is
+quick-scan-extended-results.json.
+
+| Phase | Wall ms | Knowit calls |
+| --- | ---: | ---: |
+| cold | 2375.177 | 12 |
+| repeat_manual | 2713.007 | 12 |
+| quick_seed | 2906.913 | 11 |
+| quick_hit | 125.795 | 0 |
+| quick_sidecar_removed | 128.870 | 0 |
+| quick_replaced | 300.351 | 1 |
+| deep_after_quick | 2124.648 | 12 |
+| quick_reseed | 2072.993 | 11 |
+| quick_ignore_ass | 191.133 | 0 |
+| quick_restore_ass | 155.148 | 0 |
+
+All ten phases passed. Local targeted pytest: 14 passed, 60 deselected.
+These are single-run synthetic measurements, not production throughput.
+
+Prior HEAD 449bfbd8aaee302f0571f9abc130aa5e01bf0b5a: dedicated CI success
+(46228637367). All seven backend failed/error identifier sets matched the
+previous BZP-PERF-001 run 46198242208. Full CI 46228637377 also had a new
+Prettier failure in Episodes/index.tsx (formatting adjusted in this revision)
+and seven E2E harness timeout failures, not yet established as regressions
+or unrelated flakes. Frontend build passed. Current revision requires new
+CI, further frontend behavior checks and review before acceptance.

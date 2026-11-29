@@ -4,6 +4,7 @@ import gc
 import os
 import logging
 import ast
+from threading import Lock
 
 from subliminal_patch import core, search_external_subtitles
 
@@ -490,7 +491,18 @@ def series_full_scan_subtitles(job_id=None, use_cache=None, wait_for_completion=
     gc.collect()
 
 
+# Bound lock memory; serialize targeted scans of the same upstream series id
+# even when a legacy caller does not specify its owner. Stripe collisions
+# only serialize unrelated work; they never combine ownership or results.
+_targeted_scan_locks = tuple(Lock() for _ in range(64))
+
+
 def series_scan_subtitles(no, arr_instance_id=None, *, quick=False):
+    with _targeted_scan_locks[hash(no) % len(_targeted_scan_locks)]:
+        _series_scan_subtitles(no, arr_instance_id, quick=quick)
+
+
+def _series_scan_subtitles(no, arr_instance_id=None, *, quick=False):
     episodes = database.execute(
         scoped(
             select(TableEpisodes.path, TableEpisodes.arr_instance_id)

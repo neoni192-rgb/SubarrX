@@ -52,6 +52,29 @@ def child(args):
                         '-c:v', 'mpeg4', '-c:s', 'srt',
                         '-metadata:s:s:0', 'language=eng', str(template)],
                        check=True, timeout=30)
+        if args.extended:
+            ass = root / 'forced.ass'
+            ass.write_text('[Script Info]\nScriptType: v4.00+\n[V4+ Styles]\n'
+                           'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, '
+                           'BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, '
+                           'BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n'
+                           'Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,'
+                           '0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1\n'
+                           '[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n'
+                           'Dialogue: 0,0:00:00.00,0:00:00.90,Default,,0,0,0,,Forced\n',
+                           encoding='utf-8')
+            enriched = root / 'extended.mkv'
+            subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(template),
+                            '-i', str(ass), '-i', str(srt),
+                            '-map', '0:v', '-map', '0:s', '-map', '1:s', '-map', '2:s',
+                            '-c', 'copy', '-metadata:s:s:1', 'language=eng',
+                            '-metadata:s:s:1', 'title=English Forced',
+                            '-disposition:s:1', 'forced',
+                            '-metadata:s:s:2', 'language=eng',
+                            '-metadata:s:s:2', 'title=English SDH',
+                            '-disposition:s:2', 'hearing_impaired', str(enriched)],
+                           check=True, timeout=30)
+            template = enriched
         langs.languages_dict = [
             {'code2': 'en', 'code3': 'eng', 'code3b': None, 'name': 'English'},
             {'code2': 'pl', 'code3': 'pol', 'code3b': None, 'name': 'Polish'},
@@ -78,9 +101,14 @@ def child(args):
                 path = media / f'Synthetic.S01E{i:02d}.mkv'
                 shutil.copyfile(template, path)
                 path.with_suffix('.pl.srt').write_text(srt.read_text(), encoding='utf-8')
+                file_id = i
+                if args.extended and i == args.episodes:
+                    # The last two rows share exactly one physical file and Arr file ID.
+                    file_id = i - 1
+                    path = media / f'Synthetic.S01E{file_id:02d}.mkv'
                 rows.append(dict(id=i, arr_instance_id=1, series_id=1, sonarrSeriesId=1,
                                  sonarrEpisodeId=i, title=f'Episode {i}', path=str(path),
-                                 season=1, episode=i, episode_file_id=i,
+                                 season=1, episode=i, episode_file_id=file_id,
                                  file_size=path.stat().st_size, subtitles='[]'))
             con.execute(episodes.insert(), rows)
             con.execute(episodes.insert(), [
@@ -129,6 +157,8 @@ def child(args):
             if args.quick_check:
                 phases += ('quick_seed', 'quick_hit', 'quick_sidecar_removed',
                            'quick_replaced', 'deep_after_quick')
+            if args.extended:
+                phases += ('quick_reseed', 'quick_ignore_ass', 'quick_restore_ass')
             for phase in phases:
                 first = media / 'Synthetic.S01E01.mkv'
                 sidecar = first.with_suffix('.pl.srt')
@@ -139,6 +169,8 @@ def child(args):
                     shutil.copyfile(template, replacement)
                     os.replace(replacement, first)
                     sidecar.write_text(srt.read_text(), encoding='utf-8')
+                if args.extended:
+                    settings.general.ignore_ass_subs = phase == 'quick_ignore_ass'
                 samples.clear()
                 sa.event.listen(db.engine, 'before_cursor_execute', before)
                 sa.event.listen(db.engine, 'after_cursor_execute', after)
@@ -156,11 +188,22 @@ def child(args):
                     assert any(x[0]=='en' and x[1] is None for x in subs), subs
                     expected_pl = not (phase == 'quick_sidecar_removed' and result.id == 1)
                     assert any(x[0]=='pl' and x[1] for x in subs) == expected_pl, subs
+                    if args.extended:
+                        embedded = {x[0] for x in subs if x[1] is None}
+                        expected = {'en', 'en:hi'}
+                        if phase != 'quick_ignore_ass':
+                            expected.add('en:forced')
+                        assert embedded == expected, (phase, embedded)
                     assert result.ffprobe_cache
                 assert len(results) == args.episodes
                 if args.quick_check:
                     expected_probes = {'quick_hit': 0, 'quick_sidecar_removed': 0,
                                        'quick_replaced': 1}.get(phase, args.episodes)
+                    if args.extended:
+                        if phase in ('quick_seed', 'quick_reseed'):
+                            expected_probes = args.episodes - 1
+                        elif phase in ('quick_ignore_ass', 'quick_restore_ass'):
+                            expected_probes = 0
                     assert len(samples.get('knowit_probe', [])) == expected_probes, (phase, samples)
                 print(f'{phase}: {wall:.3f} ms, probes={len(samples.get("knowit_probe", []))}',
                       file=sys.stderr, flush=True)
@@ -178,7 +221,10 @@ def main():
     parser.add_argument('--library-size', type=int, default=12000)
     parser.add_argument('--mode', choices=['indexed', 'unindexed'], required=True)
     parser.add_argument('--quick-check', action='store_true')
+    parser.add_argument('--extended', action='store_true')
     args = parser.parse_args()
+    if args.extended and (not args.quick_check or args.episodes < 3):
+        parser.error('--extended requires --quick-check and at least three episodes')
     if not 1 <= args.episodes <= min(args.library_size, 100) or args.library_size > 100000:
         parser.error('invalid synthetic fixture size')
     child(args)

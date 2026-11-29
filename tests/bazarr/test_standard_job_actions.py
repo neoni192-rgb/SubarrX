@@ -1358,3 +1358,38 @@ def test_quick_scan_requires_explicit_owner_and_is_distinct_from_deep(queue):
     assert deep["job_id"] != quick["job_id"]
     assert len(pending(queue)) == 2
     assert [job.kwargs["quick"] for job in pending(queue)] == [True, False]
+
+
+def test_targeted_quick_and_deep_scans_serialize(monkeypatch):
+    from threading import Event, Thread
+    from subtitles.indexer import series as indexer
+
+    entered, release, attempted, second_entered = (Event() for _ in range(4))
+
+    def scan(no, owner, *, quick):
+        if quick:
+            entered.set()
+            assert release.wait(5)
+        else:
+            second_entered.set()
+
+    monkeypatch.setattr(indexer, "_series_scan_subtitles", scan)
+    first = Thread(target=indexer.series_scan_subtitles, args=(7, 3),
+                   kwargs={"quick": True})
+    def deep():
+        attempted.set()
+        indexer.series_scan_subtitles(7)
+    second = Thread(target=deep)
+    first.start()
+    try:
+        assert entered.wait(5)
+        second.start()
+        assert attempted.wait(5)
+        assert not second_entered.wait(0.1)
+    finally:
+        release.set()
+        first.join(5)
+        if second.ident is not None:
+            second.join(5)
+    assert second_entered.is_set()
+    assert not first.is_alive() and not second.is_alive()
