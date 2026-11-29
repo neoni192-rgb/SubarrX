@@ -16,7 +16,7 @@ import pickle
 import pytest
 from sqlalchemy import select
 
-from app.database import TableEpisodes, TableMovies, TableShows
+from app.database import TableArrInstances, TableEpisodes, TableMovies, TableShows
 
 
 def _cached(file_id, file_size, parser='ffprobe'):
@@ -39,6 +39,10 @@ def two_instances(schema_session, monkeypatch):
     monkeypatch.setattr(va.settings.general, 'embedded_subtitles_parser', 'ffprobe',
                         raising=False)
 
+    schema_session.add_all([
+        TableArrInstances(id=1, kind="sonarr", stable_key="a", name="A", port=8989),
+        TableArrInstances(id=2, kind="sonarr", stable_key="b", name="B", port=8989),
+    ])
     schema_session.add_all([
         TableShows(id=1, arr_instance_id=1, sonarrSeriesId=1, title='S', path='/a', profileId=None),
         TableShows(id=2, arr_instance_id=2, sonarrSeriesId=1, title='S', path='/b', profileId=None),
@@ -233,6 +237,7 @@ def test_verified_cache_abort_preserves_subtitle_publication(two_instances, monk
     file = tmp_path / 'sample.mkv'
     file.write_bytes(b'original')
     monkeypatch.setattr(series, 'database', two_instances)
+    monkeypatch.setattr(series.path_mappings, 'path_replace_instance', lambda *args: str(file))
     monkeypatch.setattr(series.settings.general, 'use_embedded_subs', True, raising=False)
     monkeypatch.setattr(binaries, 'get_binary', lambda name: '/usr/bin/' + name)
 
@@ -258,3 +263,163 @@ def test_verified_cache_abort_preserves_subtitle_publication(two_instances, monk
     external.assert_not_called()
     missing.assert_not_called()
     history.assert_not_called()
+
+@pytest.fixture
+def quick_publication(tmp_path, monkeypatch, languages_loaded):
+    """Real AUTOCOMMIT database, independently visible writes, no Arr/network."""
+    import json
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import scoped_session, sessionmaker
+    from sqlalchemy.pool import NullPool
+    from app import database as db
+    from subtitles.indexer import series
+    from utilities import video_analyzer as va, binaries
+    from types import SimpleNamespace
+
+    engine = create_engine("sqlite:///" + str(tmp_path / 'publication.db'),
+                           isolation_level='AUTOCOMMIT', poolclass=NullPool)
+    db.Base.metadata.create_all(engine)
+    session = scoped_session(sessionmaker(bind=engine, expire_on_commit=False))
+    video = tmp_path / 'sample.mkv'
+    video.write_bytes(b'original')
+    path = '/remote/sample.mkv'
+    with engine.begin() as con:
+        con.execute(TableArrInstances.__table__.insert(), [
+            dict(id=1, kind='sonarr', stable_key='a', name='A', port=8989),
+            dict(id=2, kind='sonarr', stable_key='b', name='B', port=8989)])
+        con.execute(db.TableLanguagesProfiles.__table__.insert(), dict(
+            profileId=1, name='English', items=json.dumps([
+                dict(id=1, language='en', forced='False', hi='False')])))
+        con.execute(TableShows.__table__.insert(), [
+            dict(id=1, arr_instance_id=1, sonarrSeriesId=1, title='S', path='/remote', profileId=1),
+            dict(id=2, arr_instance_id=2, sonarrSeriesId=1, title='S', path='/remote', profileId=1)])
+        con.execute(TableEpisodes.__table__.insert(), [
+            dict(id=i, arr_instance_id=owner, series_id=owner, sonarrSeriesId=1,
+                 sonarrEpisodeId=ep, title='E', path=path, season=1, episode=ep,
+                 episode_file_id=500, file_size=8, subtitles='[]',
+                 missing_subtitles="['en']", failedAttempts='[]', ffprobe_cache=_cached(500, 8))
+            for i, owner, ep in [(1, 1, 1), (2, 2, 1), (3, 1, 2)]])
+    monkeypatch.setattr(db, 'database', session)
+    monkeypatch.setattr(series, 'database', session)
+    monkeypatch.setattr(va, 'database', session)
+    from sonarr import history
+    monkeypatch.setattr(history, 'database', session)
+    mapping = [str(video)]
+    monkeypatch.setattr(series.path_mappings, 'path_replace_instance', lambda *args: mapping[0])
+    monkeypatch.setattr(series.path_mappings, 'path_replace_reverse_instance', lambda path, *args: path)
+    for name, value in dict(use_embedded_subs=True, embedded_subtitles_parser='ffprobe',
+                            ignore_ass_subs=False, ignore_pgs_subs=False, ignore_vobsub_subs=False,
+                            default_und_embedded_subtitles_lang='', single_language=False,
+                            subfolder='current', subfolder_custom='', adaptive_searching_max_age=0).items():
+        monkeypatch.setattr(series.settings.general, name, value, raising=False)
+    monkeypatch.setattr(binaries, 'get_binary', lambda name: '/usr/bin/' + name)
+    from babelfish import Language
+    probes = []
+    def probe(**kwargs):
+        probes.append(kwargs['video_path'])
+        return {'subtitle': [{'language': Language('eng'), 'format': 'srt', 'name': 'English'}]}
+    monkeypatch.setattr(va, 'know', probe)
+    monkeypatch.setattr(series, 'search_external_subtitles', lambda *a, **kw: {})
+    monkeypatch.setattr(series, 'add_sync_engine_outputs', lambda folder, subs, **kw: subs)
+    monkeypatch.setattr(series, 'add_combined_outputs', lambda folder, subs, **kw: subs)
+    monkeypatch.setattr(series, 'guess_external_subtitles', lambda folder, subs, *a: subs)
+    monkeypatch.setattr(series, 'get_language_set', lambda: {Language('eng')})
+    events = []
+    monkeypatch.setattr(series, 'event_stream', lambda **event: events.append(event))
+    monkeypatch.setattr(history, 'event_stream', lambda **event: events.append(event))
+
+    def evidence():
+        with engine.connect() as con:
+            return (
+                con.execute(select(TableEpisodes.id, TableEpisodes.ffprobe_cache, TableEpisodes.subtitles,
+                                   TableEpisodes.missing_subtitles).order_by(TableEpisodes.id)).all(),
+                con.execute(select(db.TableHistory.__table__)).all(),
+            )
+
+    try:
+        yield SimpleNamespace(engine=engine, series=series, va=va, video=video,
+                              path=path, mapping=mapping, evidence=evidence, probes=probes, events=events,
+                              scan=lambda: series.store_subtitles(path, str(video), arr_instance_id=1,
+                                                                   verified_cache=True))
+    finally:
+        session.remove()
+        engine.dispose()
+
+
+@pytest.mark.parametrize("race", ["file", "file_id", "owner", "mapping", "new_episode", "legacy_write"])
+def test_quick_scan_aborts_before_publication(quick_publication, monkeypatch, race):
+    q = quick_publication
+    from sqlalchemy import update
+    before = q.evidence()
+
+    def external(*args, **kwargs):
+        if race == "file":
+            q.video.write_bytes(b'changed after probe')
+        elif race == "mapping":
+            q.mapping[0] = str(q.video.with_name('another.mkv'))
+        else:
+            with q.engine.begin() as con:
+                if race == "file_id":
+                    con.execute(update(TableEpisodes).where(TableEpisodes.id == 1).values(episode_file_id=501))
+                elif race == "owner":
+                    con.execute(update(TableArrInstances).where(TableArrInstances.id == 1).values(enabled=0))
+                elif race == "legacy_write":
+                    con.execute(update(TableEpisodes).where(TableEpisodes.id == 1).values(
+                        subtitles="[['pl', None, None]]"))
+                elif race == "new_episode":
+                    con.execute(TableEpisodes.__table__.insert(), dict(
+                        id=4, arr_instance_id=1, series_id=1, sonarrSeriesId=1, sonarrEpisodeId=4,
+                        path=q.path, title='new', season=1, episode=4, episode_file_id=500, file_size=8,
+                        subtitles='[]', missing_subtitles="['en']", ffprobe_cache=_cached(500, 8)))
+        return {}
+
+    monkeypatch.setattr(q.series, 'search_external_subtitles', external)
+    with pytest.raises(q.va.QuickScanAborted):
+        q.scan()
+    assert q.probes == [str(q.video)]
+    after = q.evidence()
+    assert not q.events and not after[1]
+    if race == "new_episode":
+        assert after[0][:3] == before[0] and len(after[0]) == 4
+    elif race == "legacy_write":
+        assert after[0][0].subtitles == "[['pl', None, None]]"
+        assert after[0][0].ffprobe_cache == before[0][0].ffprobe_cache
+        assert after[0][0].missing_subtitles == before[0][0].missing_subtitles
+        assert after[0][1:] == before[0][1:]
+    else:
+        assert after == before
+
+
+def test_quick_scan_rolls_back_after_missing_and_history(quick_publication, monkeypatch):
+    q = quick_publication
+    before = q.evidence()
+    real = q.series._log_embedded_history
+
+    def history(*args, **kwargs):
+        real(*args, **kwargs)
+        q.video.write_bytes(b'changed during publication')
+
+    monkeypatch.setattr(q.series, '_log_embedded_history', history)
+    with pytest.raises(q.va.QuickScanAborted, match="changed before publication"):
+        q.scan()
+    assert q.evidence() == before
+    assert not q.events
+    assert q.probes == [str(q.video)]
+
+
+def test_quick_scan_commit_profile_and_history_for_shared_file(quick_publication):
+    q = quick_publication
+    before = q.evidence()
+    assert q.scan() == [['en', None, None]]
+    assert q.scan() == [['en', None, None]]
+    rows, history = q.evidence()
+    assert q.probes == [str(q.video)]
+    assert rows[1] == before[0][1]  # identical upstream file id, different owner
+    for row in (rows[0], rows[2]):
+        assert row.subtitles == "[['en', None, None]]"
+        assert row.missing_subtitles == '[]'
+        assert pickle.loads(row.ffprobe_cache)['local_probe_identity'] == q.va._local_probe_identity(str(q.video))
+    assert len(history) == 2
+    assert {row.episode_id for row in history} == {1, 3}
+    assert all(row.arr_instance_id == 1 and row.language == 'en' and row.action == 7 for row in history)
+    assert {event['payload'] for event in q.events if event['type'] == 'episode'} == {1, 3}

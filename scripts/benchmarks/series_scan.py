@@ -93,6 +93,8 @@ def child(args):
         shows = db.TableShows.__table__
         episodes = db.TableEpisodes.__table__
         with db.engine.begin() as con:
+            con.execute(db.TableArrInstances.__table__.insert(), dict(
+                id=1, kind='sonarr', stable_key='synthetic', name='Synthetic', port=8989))
             if args.mode == 'unindexed':
                 con.exec_driver_sql('DROP INDEX IF EXISTS ix_table_episodes_instance_path')
             con.execute(shows.insert(), [

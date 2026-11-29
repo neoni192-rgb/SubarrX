@@ -120,14 +120,19 @@ class QuickScanAborted(RuntimeError):
 
 
 def embedded_subs_reader(file, file_size, episode_file_id=None, movie_file_id=None, use_cache=True,
-                         arr_instance_id=None, *, sports_event_id=None, verified_cache=False):
+                         arr_instance_id=None, *, sports_event_id=None, verified_cache=False,
+                         metadata_sink=None):
     sports = {'sports_event_id': sports_event_id} if sports_event_id is not None else {}
     if verified_cache:
         sports['verified_cache'] = True
+    if metadata_sink is not None:
+        sports['defer_cache'] = True
     data = parse_video_metadata(file, file_size, episode_file_id, movie_file_id, use_cache=use_cache,
                                 arr_instance_id=arr_instance_id, **sports)
     if verified_cache and data is None:
         raise QuickScanAborted("Quick Scan could not analyze the video; previous subtitle state retained")
+    if metadata_sink is not None:
+        metadata_sink.append(data)
     return embedded_subtitles_from_metadata(data)
 
 
@@ -395,7 +400,8 @@ def _verified_episode_cache(cached, identity, parser, file_id, file_size):
 
 
 def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=None, use_cache=True,
-                         arr_instance_id=None, *, sports_event_id=None, verified_cache=False):
+                         arr_instance_id=None, *, sports_event_id=None, verified_cache=False,
+                         defer_cache=False):
     """
     This function return the video file properties as parsed by knowit using ffprobe or mediainfo using the cached
     value by default.
@@ -540,6 +546,9 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
         if _local_probe_identity(file) != identity:
             raise QuickScanAborted("Video changed during Quick Scan probe; rescan required")
         data['local_probe_identity'] = identity
+
+    if defer_cache:
+        return data
 
     # we write to db the result and return the newly cached ffprobe dict
     if episode_file_id:

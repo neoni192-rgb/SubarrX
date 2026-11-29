@@ -4,19 +4,20 @@ import gc
 import os
 import logging
 import ast
+import pickle
 from threading import Lock
 
 from subliminal_patch import core, search_external_subtitles
 
 from languages.custom_lang import CustomLanguage
-from app.database import get_profiles_list, get_profile_cutoff, TableEpisodes, TableShows, TableHistory, \
+from app.database import get_profiles_list, get_profile_cutoff, TableEpisodes, TableShows, TableHistory, TableArrInstances, \
     get_audio_profile_languages, database, update, select
 from languages.get_languages import alpha2_from_alpha3, get_language_set
 from app.config import settings
 from utilities.helper import get_subtitle_destination_folder, get_target_folder
 from subtitles.tools.subsync_engines import SyncOutputOwnerIndex, subtitle_write_locks
 from utilities.path_mappings import path_mappings
-from utilities.video_analyzer import embedded_subs_reader
+from utilities.video_analyzer import embedded_subs_reader, _local_probe_identity, QuickScanAborted
 from app.event_handler import event_stream
 from subtitles.indexer.utils import add_sync_engine_outputs, add_combined_outputs, guess_external_subtitles, \
     get_external_subtitles_path, normalize_subtitle_language_variant, subtitle_language_with_sync_modifier, \
@@ -26,14 +27,69 @@ from subtitles.utils import _get_scores
 from sonarr.history import history_log
 from app.jobs_queue import jobs_queue
 from subtitles.adaptive_searching import is_search_given_up
-from subtitles.mismatch import prune_mismatches_for_media
+from subtitles.mismatch import prune_mismatches_for_media, prune_mismatches
+from sportarr.db import sports_transaction
 from arr_instances.resolution import scoped
 
 gc.enable()
 
 
+def _quick_scan_snapshot(session, original_path, owner, *, lock=False):
+    owner_stmt = select(TableArrInstances.id, TableArrInstances.kind, TableArrInstances.enabled,
+                        TableArrInstances.stable_key, TableArrInstances.path_mappings).where(
+                            TableArrInstances.id == owner)
+    rows_stmt = select(
+        TableEpisodes.id, TableEpisodes.arr_instance_id, TableEpisodes.path,
+        TableEpisodes.episode_file_id, TableEpisodes.file_size, TableEpisodes.series_id,
+        TableEpisodes.sonarrEpisodeId, TableEpisodes.sonarrSeriesId,
+        TableEpisodes.updated_at_timestamp, TableEpisodes.ffprobe_cache,
+        TableEpisodes.subtitles, TableEpisodes.missing_subtitles,
+        TableEpisodes.audio_language, TableEpisodes.failedAttempts
+    ).where(TableEpisodes.path == original_path, TableEpisodes.arr_instance_id == owner).order_by(TableEpisodes.id)
+    if lock:
+        owner_stmt = owner_stmt.with_for_update()
+        rows_stmt = rows_stmt.with_for_update()
+    instance = session.execute(owner_stmt).first()
+    rows = session.execute(rows_stmt).all()
+    if not instance or instance.kind != 'sonarr' or not instance.enabled or not rows:
+        raise QuickScanAborted("Quick Scan owner or episode changed; rescan required")
+    if len({(row.episode_file_id, row.file_size) for row in rows}) != 1:
+        raise QuickScanAborted("Quick Scan found inconsistent shared file metadata; use Deep Scan")
+    return instance, rows
+
+
+def _quick_scan_observation(original_path, reversed_path, owner):
+    identity = _local_probe_identity(reversed_path)
+    if identity is None:
+        raise QuickScanAborted("Quick Scan needs a verifiable local video; use Deep Scan")
+    if path_mappings.path_replace_instance(original_path, owner, 'series') != reversed_path:
+        raise QuickScanAborted("Quick Scan path mapping changed; rescan required")
+    # Settings may change while external and embedded tracks are being collected.
+    return (identity, repr(path_mappings.path_mapping_series),
+            repr(tuple(getattr(settings.general, key) for key in (
+                'use_embedded_subs', 'embedded_subtitles_parser', 'ignore_pgs_subs',
+                'ignore_vobsub_subs', 'ignore_ass_subs', 'default_und_embedded_subtitles_lang',
+                'single_language', 'subfolder', 'subfolder_custom'))))
+
+
 def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_id=None, ownership_index=None,
                     *, verified_cache=False):
+    if not reversed_path or not os.path.exists(reversed_path):
+        if verified_cache:
+            raise QuickScanAborted("Quick Scan video is unavailable; rescan required")
+        return []
+    destination = os.path.join(get_target_folder(reversed_path, create=False) or os.path.dirname(reversed_path),
+                               '.destination')
+    # All series store callers (full/targeted scans, webhook, direct indexing)
+    # share the existing re-entrant subtitle destination coordinator. Keep the
+    # probe and the publication together for the same physical media.
+    with subtitle_write_locks(reversed_path, destination):
+        return _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id,
+                                ownership_index, verified_cache=verified_cache)
+
+
+def _store_subtitles(original_path, reversed_path, use_cache, arr_instance_id, ownership_index,
+                     *, verified_cache):
     logging.debug(f'BAZARR started subtitles indexing for this file: {reversed_path}')  # noqa: G004
     actual_subtitles = []
     # The owning instance decides everything below: which per-instance
@@ -60,6 +116,14 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
 
     def _prr(p):
         return path_mappings.path_replace_reverse_instance(p, owner_instance_id, "series")
+    observation = snapshot = None
+    metadata_sink = []
+    if verified_cache:
+        if arr_instance_id is None:
+            raise QuickScanAborted("Quick Scan requires an explicit owner")
+        observation = _quick_scan_observation(original_path, reversed_path, owner_instance_id)
+        snapshot = _quick_scan_snapshot(database, original_path, owner_instance_id)
+
     # Languages of embedded subtitle tracks detected on this pass. Used after
     # indexing to record a source-quality history entry (action=7) per language.
     embedded_languages = []
@@ -73,12 +137,11 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
                 .first()
             if not item:
                 if verified_cache:
-                    from utilities.video_analyzer import QuickScanAborted
                     raise QuickScanAborted("Episode no longer exists; rescan required")
                 logging.exception(f"BAZARR error when trying to select this episode from database: {reversed_path}")  # noqa: G004
             else:
                 try:
-                    cache_options = {'verified_cache': True} if verified_cache else {}
+                    cache_options = {'verified_cache': True, 'metadata_sink': metadata_sink} if verified_cache else {}
                     subtitle_languages = embedded_subs_reader(reversed_path,
                                                               file_size=item.file_size,
                                                               episode_file_id=item.episode_file_id,
@@ -112,90 +175,94 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
                         "BAZARR error when trying to analyze this %s file: %s" % (os.path.splitext(reversed_path)[1],  # noqa: G002
                                                                                   reversed_path))
                     pass
-        destination = os.path.join(get_target_folder(reversed_path, create=False) or os.path.dirname(reversed_path),
-                                   '.destination')
-        with subtitle_write_locks(reversed_path, destination):
-            try:
-                dest_folder = get_subtitle_destination_folder()
-                core.CUSTOM_PATHS = [dest_folder] if dest_folder else []
+        try:
+            dest_folder = get_subtitle_destination_folder()
+            core.CUSTOM_PATHS = [dest_folder] if dest_folder else []
 
-                # get previously indexed subtitles that haven't changed:
-                item = database.execute(
-                    scoped(select(TableEpisodes.subtitles)
-                           .where(TableEpisodes.path == original_path),
-                           TableEpisodes.arr_instance_id, owner_instance_id)) \
-                    .first()
-                if not item:
-                    previously_indexed_subtitles_to_exclude = []
-                else:
-                    previously_indexed_subtitles = ast.literal_eval(item.subtitles) if item.subtitles else []
-                    previously_indexed_subtitles_to_exclude = [x for x in previously_indexed_subtitles
-                                                               if len(x) == 3 and
-                                                               x[1] and
-                                                               os.path.isfile(_pr(x[1])) and
-                                                               os.stat(_pr(x[1])).st_size == x[2]]
-
-                subtitles = search_external_subtitles(reversed_path, languages=get_language_set(),
-                                                      only_one=settings.general.single_language)
-                full_dest_folder_path = os.path.dirname(reversed_path)
-                if dest_folder:
-                    if settings.general.subfolder == "absolute":
-                        full_dest_folder_path = dest_folder
-                    elif settings.general.subfolder == "relative":
-                        full_dest_folder_path = os.path.join(os.path.dirname(reversed_path), dest_folder)
-                subtitles = add_sync_engine_outputs(full_dest_folder_path, subtitles,
-                                                    video_path=reversed_path, ownership_index=ownership_index)
-                subtitles = add_combined_outputs(full_dest_folder_path, subtitles,
-                                                 video_filename=os.path.basename(reversed_path))
-                subtitles = guess_external_subtitles(full_dest_folder_path, subtitles, "series",
-                                                     previously_indexed_subtitles_to_exclude)
-            except Exception as e:
-                logging.exception(f"BAZARR unable to index external subtitles for this file {reversed_path}: {repr(e)}")  # noqa: G004
-            else:
-                for subtitle, language in subtitles.items():
-                    valid_language = False
-                    if language:
-                        if hasattr(language, 'alpha3'):
-                            valid_language = alpha2_from_alpha3(language.alpha3)
-                    else:
-                        logging.debug(f"Skipping subtitles because we are unable to define language: {subtitle}")  # noqa: G004
-                        continue
-
-                    if not valid_language:
-                        logging.debug(f'{language.alpha3} is an unsupported language code.')  # noqa: G004
-                        continue
-
-                    subtitle_path = get_external_subtitles_path(reversed_path, subtitle)
-
-                    try:
-                        subtitle_size = os.stat(subtitle_path).st_size
-                    except FileNotFoundError:
-                        logging.debug(f"BAZARR skipping missing subtitle file: {subtitle_path}")  # noqa: G004
-                        continue
-
-                    custom = CustomLanguage.found_external(subtitle, subtitle_path)
-                    if custom is not None:
-                        actual_subtitles.append([custom, _prr(subtitle_path),
-                                                 subtitle_size])
-
-                    elif str(language.basename) != 'und':
-                        if language.forced:
-                            language_str = f'{language}:forced'
-                        elif language.hi:
-                            language_str = f'{language}:hi'
-                        else:
-                            language_str = str(language)
-                        language_str = subtitle_language_with_sync_modifier(language_str, subtitle)
-                        language_str = subtitle_language_with_combined_modifier(language_str, subtitle)
-                        logging.debug(f"BAZARR external subtitles detected: {language_str}")  # noqa: G004
-                        actual_subtitles.append([language_str, _prr(subtitle_path),
-                                                 subtitle_size])
-
-            database.execute(
-                scoped(update(TableEpisodes)
-                       .values(subtitles=str(actual_subtitles))
+            # get previously indexed subtitles that haven't changed:
+            item = database.execute(
+                scoped(select(TableEpisodes.subtitles)
                        .where(TableEpisodes.path == original_path),
-                       TableEpisodes.arr_instance_id, owner_instance_id))
+                       TableEpisodes.arr_instance_id, owner_instance_id)) \
+                .first()
+            if not item:
+                previously_indexed_subtitles_to_exclude = []
+            else:
+                previously_indexed_subtitles = ast.literal_eval(item.subtitles) if item.subtitles else []
+                previously_indexed_subtitles_to_exclude = [x for x in previously_indexed_subtitles
+                                                           if len(x) == 3 and
+                                                           x[1] and
+                                                           os.path.isfile(_pr(x[1])) and
+                                                           os.stat(_pr(x[1])).st_size == x[2]]
+
+            subtitles = search_external_subtitles(reversed_path, languages=get_language_set(),
+                                                  only_one=settings.general.single_language)
+            full_dest_folder_path = os.path.dirname(reversed_path)
+            if dest_folder:
+                if settings.general.subfolder == "absolute":
+                    full_dest_folder_path = dest_folder
+                elif settings.general.subfolder == "relative":
+                    full_dest_folder_path = os.path.join(os.path.dirname(reversed_path), dest_folder)
+            subtitles = add_sync_engine_outputs(full_dest_folder_path, subtitles,
+                                                video_path=reversed_path, ownership_index=ownership_index)
+            subtitles = add_combined_outputs(full_dest_folder_path, subtitles,
+                                             video_filename=os.path.basename(reversed_path))
+            subtitles = guess_external_subtitles(full_dest_folder_path, subtitles, "series",
+                                                 previously_indexed_subtitles_to_exclude)
+        except Exception as e:
+            if verified_cache:
+                raise
+            logging.exception(f"BAZARR unable to index external subtitles for this file {reversed_path}: {repr(e)}")  # noqa: G004
+        else:
+            for subtitle, language in subtitles.items():
+                valid_language = False
+                if language:
+                    if hasattr(language, 'alpha3'):
+                        valid_language = alpha2_from_alpha3(language.alpha3)
+                else:
+                    logging.debug(f"Skipping subtitles because we are unable to define language: {subtitle}")  # noqa: G004
+                    continue
+
+                if not valid_language:
+                    logging.debug(f'{language.alpha3} is an unsupported language code.')  # noqa: G004
+                    continue
+
+                subtitle_path = get_external_subtitles_path(reversed_path, subtitle)
+
+                try:
+                    subtitle_size = os.stat(subtitle_path).st_size
+                except FileNotFoundError:
+                    logging.debug(f"BAZARR skipping missing subtitle file: {subtitle_path}")  # noqa: G004
+                    continue
+
+                custom = CustomLanguage.found_external(subtitle, subtitle_path)
+                if custom is not None:
+                    actual_subtitles.append([custom, _prr(subtitle_path),
+                                             subtitle_size])
+
+                elif str(language.basename) != 'und':
+                    if language.forced:
+                        language_str = f'{language}:forced'
+                    elif language.hi:
+                        language_str = f'{language}:hi'
+                    else:
+                        language_str = str(language)
+                    language_str = subtitle_language_with_sync_modifier(language_str, subtitle)
+                    language_str = subtitle_language_with_combined_modifier(language_str, subtitle)
+                    logging.debug(f"BAZARR external subtitles detected: {language_str}")  # noqa: G004
+                    actual_subtitles.append([language_str, _prr(subtitle_path),
+                                             subtitle_size])
+
+        if verified_cache:
+            _publish_quick_scan(original_path, reversed_path, owner_instance_id, snapshot, observation,
+                                metadata_sink, actual_subtitles, embedded_languages)
+            return actual_subtitles
+
+        database.execute(
+            scoped(update(TableEpisodes)
+                   .values(subtitles=str(actual_subtitles))
+                   .where(TableEpisodes.path == original_path),
+                   TableEpisodes.arr_instance_id, owner_instance_id))
         matching_episodes = database.execute(
             scoped(select(TableEpisodes.sonarrEpisodeId, TableEpisodes.sonarrSeriesId,
                           TableEpisodes.arr_instance_id)
@@ -230,7 +297,48 @@ def store_subtitles(original_path, reversed_path, use_cache=True, arr_instance_i
     return actual_subtitles
 
 
-def _log_embedded_history(series_id, episode_id, embedded_languages, reversed_path, arr_instance_id=None):
+def _publish_quick_scan(original_path, reversed_path, owner, snapshot, observation,
+                        metadata_sink, actual_subtitles, embedded_languages):
+    notifications = []
+
+    def notify(**event):
+        notifications.append(event)
+
+    def check_observation():
+        if _quick_scan_observation(original_path, reversed_path, owner) != observation:
+            raise QuickScanAborted("Quick Scan video or mapping changed before publication; rescan required")
+
+    # The application engine is AUTOCOMMIT. Reuse the existing real transaction
+    # helper (BEGIN IMMEDIATE on SQLite, SERIALIZABLE and row locks on PostgreSQL).
+    # No FFprobe or external-directory scan is performed under this DB write lock.
+    with sports_transaction(database) as session:
+        if _quick_scan_snapshot(session, original_path, owner, lock=True) != snapshot:
+            raise QuickScanAborted("Quick Scan episode metadata changed before publication; rescan required")
+        check_observation()
+        values = {'subtitles': str(actual_subtitles)}
+        if metadata_sink:
+            data = metadata_sink[0]
+            if data.get('local_probe_identity') != observation[0]:
+                raise QuickScanAborted("Quick Scan probe identity changed; rescan required")
+            values['ffprobe_cache'] = pickle.dumps(data, pickle.HIGHEST_PROTOCOL)
+        ids = [row.id for row in snapshot[1]]
+        session.execute(update(TableEpisodes).where(TableEpisodes.id.in_(ids),
+                                                   TableEpisodes.arr_instance_id == owner).values(**values))
+        for row in snapshot[1]:
+            list_missing_subtitles(epno=row.sonarrEpisodeId, arr_instance_id=owner,
+                                   session=session, notify=notify)
+            if embedded_languages:
+                _log_embedded_history(row.sonarrSeriesId, row.sonarrEpisodeId,
+                                      embedded_languages, original_path, arr_instance_id=owner,
+                                      session=session, notify=notify)
+        check_observation()
+    for event in notifications:
+        event_stream(**event)
+
+
+
+def _log_embedded_history(series_id, episode_id, embedded_languages, reversed_path, arr_instance_id=None,
+                          *, session=None, notify=None):
     """Record source-quality history entries for newly detected embedded subtitles.
 
     Why: Embedded subtitle tracks come from disc/streaming rips and are source
@@ -242,6 +350,7 @@ def _log_embedded_history(series_id, episode_id, embedded_languages, reversed_pa
     Test: Index an episode with an embedded track twice; assert exactly one
     action=7 row exists for that episode+language with score == score_out_of.
     """
+    db = database if session is None else session
     try:
         _, score_out_of, _ = _get_scores('series')
 
@@ -265,7 +374,7 @@ def _log_embedded_history(series_id, episode_id, embedded_languages, reversed_pa
             # Scope the dedup to the owning instance (#156): a sonarrEpisodeId
             # shared across instances must not let one instance's embedded row
             # suppress another's. No-op for the default/single-instance path.
-            existing = database.execute(
+            existing = db.execute(
                 scoped(
                     select(TableHistory.id)
                     .where(TableHistory.sonarrEpisodeId == episode_id)
@@ -287,12 +396,18 @@ def _log_embedded_history(series_id, episode_id, embedded_languages, reversed_pa
                 hearing_impaired=is_hi)
             history_log(action=7, sonarr_series_id=series_id, sonarr_episode_id=episode_id,
                         result=result, fake_provider="embedded", fake_score=score_out_of,
-                        arr_instance_id=arr_instance_id)
+                        arr_instance_id=arr_instance_id,
+                        **({'session': session, 'notify': notify} if session is not None else {}))
     except Exception:
+        if session is not None:
+            raise
         logging.exception("BAZARR error writing embedded subtitle history for episode %s", episode_id)
 
 
-def list_missing_subtitles(no=None, epno=None, arr_instance_id=None):
+def list_missing_subtitles(no=None, epno=None, arr_instance_id=None, *, session=None, notify=None):
+    db = database if session is None else session
+    notify = event_stream if notify is None else notify
+    profile_options = {'session': session} if session is not None else {}
     stmt = select(TableShows.sonarrSeriesId,
                   TableEpisodes.sonarrEpisodeId,
                   TableEpisodes.id,
@@ -306,15 +421,15 @@ def list_missing_subtitles(no=None, epno=None, arr_instance_id=None):
     # Scope to the owning instance when supplied so a shared upstream id resolves
     # the right episode/series; a no-op for the default (single-instance) path.
     if epno is not None:
-        episodes_subtitles = database.execute(
+        episodes_subtitles = db.execute(
             scoped(stmt.where(TableEpisodes.sonarrEpisodeId == epno),
                    TableEpisodes.arr_instance_id, arr_instance_id)).all()
     elif no is not None:
-        episodes_subtitles = database.execute(
+        episodes_subtitles = db.execute(
             scoped(stmt.where(TableEpisodes.sonarrSeriesId == no),
                    TableEpisodes.arr_instance_id, arr_instance_id)).all()
     else:
-        episodes_subtitles = database.execute(stmt).all()
+        episodes_subtitles = db.execute(stmt).all()
 
     use_embedded_subs = settings.general.use_embedded_subs
 
@@ -325,7 +440,7 @@ def list_missing_subtitles(no=None, epno=None, arr_instance_id=None):
         missing_subtitles_text = '[]'
         if episode_subtitles.profileId:
             # get desired subtitles
-            desired_subtitles_temp = get_profiles_list(profile_id=episode_subtitles.profileId)
+            desired_subtitles_temp = get_profiles_list(profile_id=episode_subtitles.profileId, **profile_options)
             desired_subtitles_list = []
             if desired_subtitles_temp:
                 for language in desired_subtitles_temp['items']:
@@ -378,7 +493,7 @@ def list_missing_subtitles(no=None, epno=None, arr_instance_id=None):
 
             # check if cutoff is reached and skip any further check
             cutoff_met = False
-            cutoff_temp_list = get_profile_cutoff(profile_id=episode_subtitles.profileId)
+            cutoff_temp_list = get_profile_cutoff(profile_id=episode_subtitles.profileId, **profile_options)
 
             if cutoff_temp_list:
                 for cutoff_temp in cutoff_temp_list:
@@ -437,7 +552,7 @@ def list_missing_subtitles(no=None, epno=None, arr_instance_id=None):
 
                 missing_subtitles_text = str(missing_subtitles_output_list)
 
-        database.execute(
+        db.execute(
             scoped(update(TableEpisodes)
                    .values(missing_subtitles=missing_subtitles_text)
                    .where(TableEpisodes.sonarrEpisodeId == episode_subtitles.sonarrEpisodeId),
@@ -447,16 +562,19 @@ def list_missing_subtitles(no=None, epno=None, arr_instance_id=None):
         # the right place to retire a release-type mismatch: a scan, a sync, a
         # translation or a file the user dropped next to the video never touch
         # the download path where clearing used to live.
-        prune_mismatches_for_media('series', episode_subtitles.id, missing_subtitles_text)
+        if session is None:
+            prune_mismatches_for_media('series', episode_subtitles.id, missing_subtitles_text)
+        else:
+            prune_mismatches(session, 'series', episode_subtitles.id, ast.literal_eval(missing_subtitles_text))
 
         # Emit the LOCAL episode id (#156): the frontend caches episode detail
         # by local id (QueryKeys.Episodes, <local id>), and in multi-instance the
         # upstream sonarrEpisodeId is no longer unique, so emitting it would
         # invalidate the wrong (or no) cached episode. local == upstream on a
         # single-default install, so this is unchanged there.
-        event_stream(type='episode', payload=episode_subtitles.id)
-        event_stream(type='episode-wanted', action='update', payload=episode_subtitles.sonarrEpisodeId)
-    event_stream(type='badges')
+        notify(type='episode', payload=episode_subtitles.id)
+        notify(type='episode-wanted', action='update', payload=episode_subtitles.sonarrEpisodeId)
+    notify(type='badges')
 
 
 def series_full_scan_subtitles(job_id=None, use_cache=None, wait_for_completion=False):

@@ -1256,6 +1256,10 @@ def get_exclusion_clause(exclusion_type):
 
 @region.cache_on_arguments()
 def update_profile_id_list():
+    return _read_profile_id_list(database)
+
+
+def _read_profile_id_list(session):
     return [{
         'profileId': x.profileId,
         'name': x.name,
@@ -1266,7 +1270,7 @@ def update_profile_id_list():
         'originalFormat': x.originalFormat,
         'tag': x.tag,
         'combine': json.loads(x.combine) if x.combine else None,
-    } for x in database.execute(
+    } for x in session.execute(
         select(TableLanguagesProfiles.profileId,
                TableLanguagesProfiles.name,
                TableLanguagesProfiles.cutoff,
@@ -1280,8 +1284,8 @@ def update_profile_id_list():
     ]
 
 
-def get_profiles_list(profile_id=None):
-    profile_id_list = update_profile_id_list()
+def get_profiles_list(profile_id=None, *, session=None):
+    profile_id_list = update_profile_id_list() if session is None else _read_profile_id_list(session)
 
     if profile_id and profile_id != 'null':
         for profile in profile_id_list:
@@ -1303,9 +1307,9 @@ def get_profile_id_name(profile_id):
             return profile['name']
 
 
-def get_profile_cutoff(profile_id):
+def get_profile_cutoff(profile_id, *, session=None):
     cutoff_language = None
-    profile_id_list = update_profile_id_list()
+    profile_id_list = update_profile_id_list() if session is None else _read_profile_id_list(session)
 
     if profile_id and profile_id != 'null':
         cutoff_language = []
