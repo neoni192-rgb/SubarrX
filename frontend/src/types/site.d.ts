@@ -15,6 +15,7 @@ declare namespace Manager {
     progress_message: string;
     status: string;
     error?: System.JobError | null;
+    warning?: System.JobWarning | null;
     action?: System.JobAction | null;
   }
 }

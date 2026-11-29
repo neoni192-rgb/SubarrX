@@ -317,7 +317,9 @@ const NotificationDrawer: FunctionComponent<NotificationDrawerProps> = ({
                                                   ),
                                             color:
                                               status === "completed"
-                                                ? "green"
+                                                ? job.warning
+                                                  ? "yellow"
+                                                  : "green"
                                                 : status === "failed"
                                                   ? "red"
                                                   : "brand",
@@ -332,7 +334,9 @@ const NotificationDrawer: FunctionComponent<NotificationDrawerProps> = ({
                                             fw={700}
                                             c={
                                               status === "completed"
-                                                ? "green"
+                                                ? job.warning
+                                                  ? "yellow"
+                                                  : "green"
                                                 : status === "failed"
                                                   ? "red"
                                                   : undefined
@@ -547,6 +551,12 @@ const NotificationDrawer: FunctionComponent<NotificationDrawerProps> = ({
                                           {job.progress_message}
                                         </Text>
                                       )}
+                                    {status === "completed" && job?.warning && (
+                                      <Text size="xs" c="yellow.6">
+                                        Completed with warnings:{" "}
+                                        {job.warning.message}
+                                      </Text>
+                                    )}
                                     {status === "failed" &&
                                       job?.error?.message && (
                                         <Text size="xs" c="red.6">

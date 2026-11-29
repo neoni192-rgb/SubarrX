@@ -423,3 +423,110 @@ def test_quick_scan_commit_profile_and_history_for_shared_file(quick_publication
     assert {row.episode_id for row in history} == {1, 3}
     assert all(row.arr_instance_id == 1 and row.language == 'en' and row.action == 7 for row in history)
     assert {event['payload'] for event in q.events if event['type'] == 'episode'} == {1, 3}
+
+def test_quick_scan_partial_preserves_missing_shared_episodes(quick_publication, monkeypatch):
+    q = quick_publication
+    missing = '/remote/renamed.mkv'
+    local_missing = q.video.with_name('renamed.mkv')
+    with q.engine.begin() as con:
+        con.execute(TableEpisodes.__table__.insert(), [
+            dict(id=i, arr_instance_id=1, series_id=1, sonarrSeriesId=1,
+                 sonarrEpisodeId=i, title='Missing', path=missing, season=1, episode=i,
+                 episode_file_id=600, file_size=8, subtitles="[['pl', None, None]]",
+                 missing_subtitles="['en']", failedAttempts='[]', ffprobe_cache=_cached(600, 8))
+            for i in (4, 5)])
+    monkeypatch.setattr(q.series.path_mappings, 'path_replace_instance',
+                        lambda path, *args: str(local_missing if path == missing else q.video))
+    before = q.evidence()
+    progress = []
+    report = q.series.series_scan_subtitles(1, 1, quick=True, progress=lambda *args: progress.append(args))
+    assert report == dict(total=4, scanned=2, skipped=2, reasons={'missing_file': 2})
+    after, history = q.evidence()
+    assert after[1] == before[0][1]
+    assert after[3:] == before[0][3:]
+    assert {row.episode_id for row in history} == {1, 3}
+    assert q.probes == [str(q.video)]
+    assert progress[0][:2] == (0, 4) and progress[-1][:2] == (4, 4)
+    assert all(a[0] <= b[0] for a, b in zip(progress, progress[1:]))
+
+
+@pytest.mark.parametrize('changes', [1, 2])
+def test_quick_scan_retries_only_changed_probe(quick_publication, monkeypatch, changes):
+    q = quick_publication
+    real = q.va.know
+    before = q.evidence()
+
+    def changing(**kwargs):
+        data = real(**kwargs)
+        if len(q.probes) <= changes:
+            q.video.write_bytes(b'new content' + bytes([len(q.probes)]))
+        return data
+
+    monkeypatch.setattr(q.va, 'know', changing)
+    report = q.series.series_scan_subtitles(1, 1, quick=True)
+    assert len(q.probes) == 2
+    if changes == 2:
+        assert report == dict(total=2, scanned=0, skipped=2, reasons={'changed_video': 2})
+        assert q.evidence() == before
+        assert not q.events
+    else:
+        assert report == dict(total=2, scanned=2, skipped=0, reasons={})
+        assert len(q.evidence()[1]) == 2
+
+
+def test_quick_scan_missing_directory_is_not_a_skippable_file(quick_publication):
+    q = quick_publication
+    q.mapping[0] = str(q.video.parent / 'offline' / 'sample.mkv')
+    before = q.evidence()
+    with pytest.raises(q.va.QuickScanAborted, match='directory is unavailable'):
+        q.series.series_scan_subtitles(1, 1, quick=True)
+    assert q.evidence() == before and not q.probes and not q.events
+
+
+def test_quick_scan_retry_never_follows_changed_mapping(quick_publication, monkeypatch):
+    q = quick_publication
+    before = q.evidence()
+    real = q.va.know
+    other = q.video.with_name('other.mkv')
+    other.write_bytes(b'other video')
+
+    def changing(**kwargs):
+        result = real(**kwargs)
+        q.video.write_bytes(b'changed video')
+        q.mapping[0] = str(other)
+        return result
+
+    monkeypatch.setattr(q.va, 'know', changing)
+    with pytest.raises(q.va.QuickScanAborted, match='mapping changed'):
+        q.series.series_scan_subtitles(1, 1, quick=True)
+    assert q.probes == [str(q.video)]
+    assert q.evidence() == before and not q.events
+
+
+def test_quick_scan_cancellation_preserves_unvisited_file(quick_publication, monkeypatch):
+    from app.jobs_queue import JobCancelled
+    q = quick_publication
+    other = q.video.with_name('other.mkv')
+    other.write_bytes(b'original')
+    path = '/remote/other.mkv'
+    with q.engine.begin() as con:
+        con.execute(TableEpisodes.__table__.insert(), dict(
+            id=4, arr_instance_id=1, series_id=1, sonarrSeriesId=1, sonarrEpisodeId=4,
+            title='Unvisited', path=path, season=1, episode=4, episode_file_id=600,
+            file_size=8, subtitles="[['pl', None, None]]", missing_subtitles="['en']",
+            failedAttempts='[]', ffprobe_cache=_cached(600, 8)))
+    monkeypatch.setattr(q.series.path_mappings, 'path_replace_instance',
+                        lambda path, *args: str(other if path == '/remote/other.mkv' else q.video))
+    before = q.evidence()
+
+    def cancel(value, total, message):
+        if value == 2:
+            raise JobCancelled()
+
+    with pytest.raises(JobCancelled):
+        q.series.series_scan_subtitles(1, 1, quick=True, progress=cancel)
+    after, history = q.evidence()
+    assert after[-1] == before[0][-1]
+    assert after[1] == before[0][1]
+    assert {row.episode_id for row in history} == {1, 3}
+    assert q.probes == [str(q.video)]

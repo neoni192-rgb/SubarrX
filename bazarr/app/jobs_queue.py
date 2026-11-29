@@ -162,6 +162,7 @@ class Job:
         self.progress_message = ""
         self.job_returned_value = job_returned_value
         self.error = None
+        self.warning = None
         self.action = None
         self.retryable = retryable
         self.retry_of = retry_of
@@ -471,6 +472,15 @@ class JobsQueue:
             if job.job_id == job_id:
                 return job.job_name
         return ""
+
+    def set_job_warning(self, job_id: int, warning: dict) -> bool:
+        """A completed job with explicit partial results, not a full success."""
+        with self._queue_lock:
+            for job in self.jobs_running_queue:
+                if job.job_id == job_id:
+                    job.warning = scrub_value(warning)
+                    return True
+        return False
 
     def set_job_action(self, job_id: int, action: dict) -> bool:
         """Offer the user something to do with this job once it has finished.
@@ -1013,6 +1023,7 @@ class JobsQueue:
                     "status": job.status,  # 'completed', 'cancelled' or 'failed'
                     "progress_value": None,  # Trigger frontend API call to update the whole job payload
                     "error": job.error,
+                    "warning": job.warning if job.status == "completed" else None,
                     "action": job.action,
                 }
                 event_stream(type='jobs', action='update', payload=payload)

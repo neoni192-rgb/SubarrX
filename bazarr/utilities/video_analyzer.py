@@ -119,6 +119,10 @@ class QuickScanAborted(RuntimeError):
     """A verified scan could not safely publish its observation."""
 
 
+class QuickScanVideoChanged(QuickScanAborted):
+    """File changed before metadata publication; a fresh observation is safe."""
+
+
 def embedded_subs_reader(file, file_size, episode_file_id=None, movie_file_id=None, use_cache=True,
                          arr_instance_id=None, *, sports_event_id=None, verified_cache=False,
                          metadata_sink=None):
@@ -482,7 +486,7 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
                 if _verified_episode_cache(cached_value, identity, embedded_subs_parser,
                                            episode_file_id, file_size):
                     if _local_probe_identity(file) != identity:
-                        raise QuickScanAborted("Video changed while reading Quick Scan cache; rescan required")
+                        raise QuickScanVideoChanged("Video changed while reading Quick Scan cache; rescan required")
                     return cached_value
             elif (isinstance(cached_value, dict) and cached_value.get('file_size') == file_size
                   and cached_value.get('file_id') in [episode_file_id, movie_file_id]):
@@ -544,7 +548,7 @@ def parse_video_metadata(file, file_size, episode_file_id=None, movie_file_id=No
     # Returning None would look like an empty embedded subtitle listing.
     if verified_cache and identity is not None:
         if _local_probe_identity(file) != identity:
-            raise QuickScanAborted("Video changed during Quick Scan probe; rescan required")
+            raise QuickScanVideoChanged("Video changed during Quick Scan probe; rescan required")
         data['local_probe_identity'] = identity
 
     if defer_cache:
