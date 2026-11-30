@@ -468,6 +468,9 @@ jobs:
       - *python-dependencies
       - *dev-dependencies
 
+      - name: pytest task profile regression
+        run: pytest tests/bazarr/test_task_profile.py -v --tb=short
+
       - name: pytest previously unguarded suites
         # These existed but were never collected by CI, so their assertions protected
         # nothing. Backfilled wholesale; test_ci_guard_list.py fails if a new test file
