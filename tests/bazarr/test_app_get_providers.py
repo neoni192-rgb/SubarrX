@@ -984,3 +984,35 @@ def test_a_download_that_recovers_still_writes_the_line_once(monkeypatch, tmp_pa
     warnings = [record for record in caplog.records if record.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert stored_until.strftime("%y/%m/%d %H:%M") in warnings[0].getMessage()
+
+
+def test_throttle_skip_info_once_per_cooldown(monkeypatch, caplog):
+    name = "fixture_provider"
+    until = datetime.datetime.now() + datetime.timedelta(minutes=10)
+    monkeypatch.setattr(get_providers, "tp", {name: ("WorkerError", until, "10 minutes")})
+    monkeypatch.setattr(get_providers, "_logged_throttle_skips", {})
+    monkeypatch.setattr(get_providers.settings.general, "enabled_providers", [name])
+    monkeypatch.setattr(get_providers.provider_registry, "names", lambda: [name])
+    monkeypatch.setattr(get_providers, "_ensure_provider_hub_registered", lambda: None)
+    monkeypatch.setattr(get_providers, "_decrypt_blocked_provider_ids", lambda: set())
+    with caplog.at_level(logging.INFO):
+        for _ in range(100):
+            assert get_providers.get_providers() is None
+        get_providers.tp[name] = ("WorkerError", until + datetime.timedelta(minutes=1), "11 minutes")
+        for _ in range(100):
+            assert get_providers.get_providers() is None
+    skips = [record for record in caplog.records
+             if record.getMessage().startswith("Not using fixture_provider until")]
+    assert len(skips) == 2
+
+
+def test_throttle_skip_log_state_is_cleared_on_reset(monkeypatch, tmp_path):
+    name = "fixture_provider"
+    until = datetime.datetime.now() + datetime.timedelta(minutes=10)
+    (tmp_path / "config").mkdir()
+    monkeypatch.setattr(get_providers.args, "config_dir", str(tmp_path))
+    monkeypatch.setattr(get_providers, "_logged_throttle_skips", {name: ("WorkerError", until)})
+    get_providers.set_throttled_providers({name: ("WorkerError", until, "10 minutes")})
+    assert name in get_providers._logged_throttle_skips
+    get_providers.set_throttled_providers({})
+    assert name not in get_providers._logged_throttle_skips

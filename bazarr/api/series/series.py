@@ -331,7 +331,7 @@ class Series(Resource):
     patch_request_parser.add_argument('arr_instance_id', type=int, required=False,
                                       help='Owning Sonarr instance id (#156)')
     patch_request_parser.add_argument('action', type=str, required=False, help='Action to perform from ["scan-disk", '
-                                                                               '"search-missing", "search-wanted", "sync"]')
+                                                                               '"quick-scan", "search-missing", "search-wanted", "sync"]')
 
     patch_job_model = api_ns_series.model('JobQueued', job_queued_model)
 
@@ -350,6 +350,11 @@ class Series(Resource):
         action = args.get('action')
         if action == "scan-disk":
             job_id = series_scan_disk(seriesid, arr_instance_id=arr_instance_id)
+            return {'job_id': job_id or None}, 202
+        elif action == "quick-scan":
+            if seriesid is None or arr_instance_id is None:
+                return 'Quick Scan requires seriesid and arr_instance_id', 400
+            job_id = series_scan_disk(seriesid, arr_instance_id=arr_instance_id, quick=True)
             return {'job_id': job_id or None}, 202
         elif action == "search-missing":
             try:

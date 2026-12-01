@@ -28,7 +28,7 @@ export function useInstanceName() {
 export function useAppTitle() {
   // A config predating the empty-name coercion can still hold a blank string,
   // which "??" would let through as an empty title base.
-  const name = useInstanceName()?.trim() || "Bazarr+";
+  const name = useInstanceName()?.trim() || "SubarrX";
   const { data: status } = useSystemStatus();
   const version = status?.bazarr_version;
 

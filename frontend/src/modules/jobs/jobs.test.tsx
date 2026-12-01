@@ -74,6 +74,29 @@ describe("standard job outcome notification", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1);
   });
 
+  it("announces partial Quick Scan results rather than a generic success", async () => {
+    rawRender(<AllProviders>{null}</AllProviders>);
+    const partial = job({
+      origin: "user",
+      warning: {
+        reason: "quick_scan_partial",
+        message: "Scanned 97/109 episodes; skipped 12.",
+        total: 109,
+        scanned: 97,
+        skipped: 12,
+        reasons: { missing_file: 12 },
+      },
+    });
+    act(() => notifyJobOutcome(partial));
+    expect(await screen.findByText(partial.job_name)).toBeInTheDocument();
+    expect(
+      within(toast(partial.job_name)).getByText(
+        "Scanned 97/109 episodes; skipped 12.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Finished.")).not.toBeInTheDocument();
+  });
+
   it("announces a job the user started themselves, once, with its message", async () => {
     rawRender(<AllProviders>{null}</AllProviders>);
     const done = job({ origin: "user", progress_message: "Ready" });
@@ -159,6 +182,35 @@ describe("standard job outcome notification", () => {
     );
     await waitFor(() => expect(retried).toEqual([`${failed.job_id}:retry`]));
   });
+});
+
+it("keeps partial scan warnings visible in the Jobs drawer after a reload", async () => {
+  const partial = job({
+    origin: "user",
+    warning: {
+      reason: "quick_scan_partial",
+      message: "Scanned 97/109 episodes; skipped 12.",
+      total: 109,
+      scanned: 97,
+      skipped: 12,
+      reasons: { missing_file: 12 },
+    },
+  });
+  server.use(
+    http.get("/api/system/jobs", () => HttpResponse.json({ data: [partial] })),
+  );
+  queryClient.setQueryData([QueryKeys.System, QueryKeys.Jobs], [partial]);
+  rawRender(
+    <AllProviders>
+      <NotificationDrawer opened onClose={() => undefined} />
+    </AllProviders>,
+  );
+  const drawer = await screen.findByRole("dialog");
+  expect(
+    within(drawer).getByText(
+      "Completed with warnings: Scanned 97/109 episodes; skipped 12.",
+    ),
+  ).toBeInTheDocument();
 });
 
 it("shows a failed job's error and its Retry in the Jobs drawer", async () => {

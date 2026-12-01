@@ -103,7 +103,7 @@ const Authentication: FunctionComponent = () => {
             <img
               className={styles.logo}
               src={`${Environment.baseUrl}/images/logo_no_orb128.png`}
-              alt="Bazarr+"
+              alt="SubarrX"
             />
             <Text className={styles.wordmark} component="div">
               Bazarr<span className={styles.accent}>+</span>

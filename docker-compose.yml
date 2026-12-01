@@ -1,7 +1,7 @@
 # =============================================================================
-# Bazarr+ Docker Compose
+# SubarrX local release candidate Docker Compose
 # =============================================================================
-# Production deployment configuration
+# Local image only; build a reviewed SubarrX candidate first.
 #
 # Usage:
 #   docker compose up -d
@@ -11,7 +11,7 @@
 
 services:
   # FlareSolverr (strongly recommended)
-  # The OpenSubtitles.org provider is a native Provider Hub plugin in Bazarr+.
+  # The OpenSubtitles.org provider is a native Provider Hub plugin.
   # It scrapes in-process with ai-cloudscraper, and falls back to FlareSolverr
   # when OpenSubtitles.org returns a Cloudflare browser challenge. After you
   # install the OpenSubtitles.org plugin from the Marketplace, set its
@@ -32,7 +32,8 @@ services:
       - bazarr-network
 
   bazarr:
-    image: ghcr.io/lavx/bazarr:latest
+    image: subarrx:${SUBARRX_VERSION:-1.0.0-rc.5}
+    pull_policy: never
     container_name: bazarr
     restart: unless-stopped
     depends_on:

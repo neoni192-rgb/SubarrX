@@ -176,13 +176,13 @@ const App: FunctionComponent = () => {
         <Stack align="center" gap="lg">
           <img
             src={logoSrc}
-            alt="Bazarr+"
+            alt="SubarrX"
             width={64}
             height={64}
             style={{ opacity: 0.8 }}
           />
           <Text size="lg" fw={600} c="var(--bz-text-primary)">
-            Bazarr+ is starting up
+            SubarrX is starting up
           </Text>
           {isCrashed ? (
             <Text size="sm" c="red">

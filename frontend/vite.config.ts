@@ -44,10 +44,10 @@ export default defineConfig(({ mode, command }) => {
           `${imagesFolder}/apple-touch-icon-180x180.png`,
         ],
         manifest: {
-          name: "Bazarr",
-          short_name: "Bazarr",
+          name: "SubarrX",
+          short_name: "SubarrX",
           description:
-            "Bazarr is a companion application to Sonarr and Radarr. It manages and downloads subtitles based on your requirements.",
+            "SubarrX manages and downloads subtitles for your media library. Based on Bazarr and Bazarr+.",
           theme_color: "#b36b00",
           icons: [
             {

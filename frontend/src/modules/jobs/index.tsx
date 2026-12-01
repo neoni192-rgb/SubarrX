@@ -210,17 +210,18 @@ export function notifyJobOutcome(job: System.Jobs) {
   notified.add(job.job_id);
   const id = outcomeId(job.job_id);
   const failed = job.status === "failed";
+  const warning = !failed ? job.warning : null;
   showNotification({
     id,
     title: job.job_name,
-    color: failed ? "red" : "green",
+    color: failed ? "red" : warning ? "yellow" : "green",
     autoClose: failed ? 12 * 1000 : 20 * 1000,
     message: (
       <Stack gap={6} mt={4}>
         <Text size="sm">
           {failed
             ? (job.error?.message ?? "The job failed.")
-            : job.progress_message || "Finished."}
+            : warning?.message || job.progress_message || "Finished."}
         </Text>
         <JobActions job={job} onDone={() => hideNotification(id)} />
       </Stack>

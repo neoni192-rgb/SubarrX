@@ -1333,3 +1333,131 @@ def test_force_starting_a_pending_job_makes_its_outcome_the_users(monkeypatch, q
 
     assert response.status_code == 204
     assert queue.list_jobs_from_queue(job_id=job.job_id)[0]["origin"] == "user"
+
+
+
+def test_quick_scan_requires_explicit_owner_and_is_distinct_from_deep(queue):
+    from api.series import series as endpoint
+
+    app = Flask(__name__)
+
+    def request(action, owner=None):
+        args = {"seriesid": 7, "action": action}
+        if owner is not None:
+            args["arr_instance_id"] = owner
+        with app.test_request_context("/", method="PATCH", query_string=args):
+            return endpoint.Series.patch.__wrapped__(endpoint.Series())
+
+    assert request("quick-scan")[1] == 400
+    assert pending(queue) == []
+    quick, status = request("quick-scan", 3)
+    assert status == 202
+    assert request("quick-scan", 3) == (quick, 202)
+    deep, status = request("scan-disk", 3)
+    assert status == 202
+    assert deep["job_id"] != quick["job_id"]
+    assert len(pending(queue)) == 2
+    assert [job.kwargs["quick"] for job in pending(queue)] == [True, False]
+
+
+def test_targeted_quick_and_deep_scans_serialize(monkeypatch):
+    from threading import Event, Thread
+    from subtitles.indexer import series as indexer
+
+    entered, release, attempted, second_entered = (Event() for _ in range(4))
+
+    def scan(no, owner, *, quick):
+        if quick:
+            entered.set()
+            assert release.wait(5)
+        else:
+            second_entered.set()
+
+    monkeypatch.setattr(indexer, "_series_scan_subtitles", scan)
+    first = Thread(target=indexer.series_scan_subtitles, args=(7, 3),
+                   kwargs={"quick": True})
+    def deep():
+        attempted.set()
+        indexer.series_scan_subtitles(7)
+    second = Thread(target=deep)
+    first.start()
+    try:
+        assert entered.wait(5)
+        second.start()
+        assert attempted.wait(5)
+        assert not second_entered.wait(0.1)
+    finally:
+        release.set()
+        first.join(5)
+        if second.ident is not None:
+            second.join(5)
+    assert second_entered.is_set()
+    assert not first.is_alive() and not second.is_alive()
+
+@pytest.mark.parametrize("scanned,expected", [(97, "completed"), (0, "failed"), (109, "completed")])
+def test_quick_scan_queue_reports_partial_not_full_success(queue, monkeypatch, scanned, expected):
+    from subtitles.indexer import series as indexer
+    from api.system import jobs as system_jobs
+    from app.config import settings
+    from api import api_bp
+
+    monkeypatch.setattr(indexer, "database",
+                        SimpleNamespace(execute=lambda statement: SimpleNamespace(
+                            first=lambda: SimpleNamespace(title="Monogatari"))))
+    monkeypatch.setattr(indexer, "event_stream", lambda **kwargs: None)
+
+    def scan(no, arr_instance_id, *, quick, progress):
+        assert quick and arr_instance_id == 3
+        progress(109, 109, "Scanned")
+        return dict(total=109, scanned=scanned, skipped=109-scanned,
+                    reasons={"missing_file": 109-scanned} if scanned != 109 else {})
+
+    monkeypatch.setattr(indexer, "series_scan_subtitles", scan)
+    jid = indexer.series_scan_disk(7, arr_instance_id=3, quick=True)
+    job = run_next(queue)
+    assert job["status"] == expected
+    assert job["progress_value"] == job["progress_max"] == 109
+    monkeypatch.setattr(system_jobs, "jobs_queue", queue)
+    monkeypatch.setattr(settings.auth, "apikey", "test-key")
+    app = Flask(__name__)
+    app.register_blueprint(api_bp)
+    response = app.test_client().get("/api/system/jobs?id=" + str(jid),
+                                    headers={"X-API-KEY": "test-key"})
+    assert response.status_code == 200
+    [row] = response.json["data"]
+    assert row["status"] == expected
+    if scanned == 97:
+        assert row["warning"]["reason"] == "quick_scan_partial"
+        assert row["warning"]["skipped"] == 12
+        assert row["warning"]["scanned"] == 97
+        assert "Synchronize with Sonarr" in row["warning"]["message"]
+        assert row["error"] is None
+    elif scanned == 0:
+        assert row["error"]["reason"] == "quick_scan_no_available_files"
+        assert row["warning"] is None
+    else:
+        assert row["warning"] is None and row["error"] is None
+
+
+def test_quick_scan_queue_cancellation_is_not_failure(queue, monkeypatch):
+    from subtitles.indexer import series as indexer
+
+    monkeypatch.setattr(indexer, "database",
+                        SimpleNamespace(execute=lambda statement: SimpleNamespace(
+                            first=lambda: SimpleNamespace(title="Monogatari"))))
+    events = []
+    monkeypatch.setattr(indexer, "event_stream", lambda **kwargs: events.append(kwargs))
+
+    def scan(no, arr_instance_id, *, quick, progress):
+        progress(0, 109, "Scanning")
+        running = queue.jobs_running_queue[0]
+        assert queue.cancel_running_job(running.job_id)
+        progress(97, 109, "Scanning")
+        pytest.fail("cancelled job continued")
+
+    monkeypatch.setattr(indexer, "series_scan_subtitles", scan)
+    indexer.series_scan_disk(7, arr_instance_id=3, quick=True)
+    job = run_next(queue)
+    assert job["status"] == "cancelled" and job["stopped"]
+    assert job["error"] is None and job["warning"] is None
+    assert not events

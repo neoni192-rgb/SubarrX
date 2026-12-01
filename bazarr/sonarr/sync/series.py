@@ -6,6 +6,7 @@ import gc
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from datetime import datetime
 
@@ -443,13 +444,21 @@ def update_one_series(series_id, action, is_signalr=False, series_data=None,
                               serie_default_profile=serie_default_profile,
                               audio_profiles=audio_profiles)
         try:
-            series['updated_at_timestamp'] = datetime.now()
             stamp_owner(series, instance_id)
-            database.execute(
-                scoped(update(TableShows)
-                       .values(series)
-                       .where(TableShows.sonarrSeriesId == series['sonarrSeriesId']),
-                       TableShows.arr_instance_id, arr_instance_id))
+            stmt = scoped(update(TableShows)
+                          .where(TableShows.sonarrSeriesId == series['sonarrSeriesId']),
+                          TableShows.arr_instance_id, arr_instance_id)
+            if skip_episode_sync and not is_signalr:
+                # The periodic bulk sync need not rewrite unchanged metadata.
+                # Compare only the values this parser actually owns (including
+                # an explicitly stamped owner/profile), atomically and NULL-safely.
+                # The timestamp describes a write, not each periodic check.
+                # Manual/SignalR refreshes keep their existing timestamp behavior.
+                stmt = stmt.where(or_(
+                    *(getattr(TableShows, key).is_distinct_from(value)
+                      for key, value in series.items())))
+            series['updated_at_timestamp'] = datetime.now()
+            database.execute(stmt.values(series))
         except IntegrityError as e:
             logging.error(f"BAZARR cannot update series {series['path']} because of {e}")  # noqa: G004
         else:

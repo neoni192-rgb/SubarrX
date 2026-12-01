@@ -31,6 +31,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from threading import local, RLock
 
+from app import task_profile
+
 PROCESS_RUN_ID = uuid.uuid4().hex
 
 MAX_ACTIVE = 256
@@ -396,14 +398,21 @@ class _TaggedSchedulerPool:
     def submit(self, run_job, job, *rest):
         def observed(job, *arguments):
             task_id = getattr(job, "id", "task")
-            with scheduler_run(task_id):
-                # A Run Now press arrives here like every periodic run; the
-                # mark its request left says this one is the user's own, so
-                # the jobs it enqueues are the user's, not routine work.
-                if take_user_run(task_id):
-                    with user_action():
-                        return run_job(job, *arguments)
-                return run_job(job, *arguments)
+            with scheduler_run(task_id) as run_id:
+                started = time.monotonic()
+                events = None
+                raised = True
+                try:
+                    # Run Now retains the existing user-origin semantics.
+                    if take_user_run(task_id):
+                        with user_action():
+                            events = run_job(job, *arguments)
+                    else:
+                        events = run_job(job, *arguments)
+                    raised = False
+                    return events
+                finally:
+                    task_profile.scheduler_finished(task_id, run_id, started, events, raised)
 
         return self._pool.submit(observed, job, *rest)
 

@@ -93,7 +93,7 @@ function savedLine(
 /**
  * Final onboarding step. Finish marks setup complete and routes the user into
  * the app: a Discover-path user lands on /discover, the page they installed
- * Bazarr+ for, and a library user lands on the homepage with their first scan
+ * SubarrX for, and a library user lands on the homepage with their first scan
  * already running.
  *
  * The recap and the "what you skipped" list are derived from live settings,
@@ -347,8 +347,8 @@ const FinishStep: FC<WizardStepProps> = ({ onBack }) => {
         discoverPath
           ? "Search for any film or series, preview what is available and download it straight to this device. No library required."
           : instanceCount > 0
-            ? "Your first library scan starts now, and Bazarr+ will begin looking for the subtitles it is missing."
-            : "Nothing is connected yet, so Bazarr+ has no library to scan. Discover still works, and you can connect an instance whenever you like."
+            ? "Your first library scan starts now, and SubarrX will begin looking for the subtitles it is missing."
+            : "Nothing is connected yet, so SubarrX has no library to scan. Discover still works, and you can connect an instance whenever you like."
       }
       aside={
         <Stack gap="md">
@@ -368,8 +368,8 @@ const FinishStep: FC<WizardStepProps> = ({ onBack }) => {
           )}
           {failed && (
             <Alert color="red" title="Could not finish setup">
-              Bazarr+ could not save that setup is complete, so this screen
-              comes back on the next load. Check that Bazarr+ is still running,
+              SubarrX could not save that setup is complete, so this screen
+              comes back on the next load. Check that SubarrX is still running,
               then try again.
             </Alert>
           )}

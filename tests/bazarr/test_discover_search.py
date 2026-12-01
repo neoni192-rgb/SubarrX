@@ -17,7 +17,7 @@ def authenticated_client(monkeypatch):
         if method.lower() == "get" and url.endswith("announcements.json"):
             response = requests.Response()
             response.status_code = 200
-            response._content = b"[]"
+            response._content = b'{"data":[]}'
             return response
         raise AssertionError("Unexpected network access during deterministic API tests")
 

@@ -349,3 +349,73 @@ def test_the_startup_migration_still_fills_the_optional_keys(profile_db):
     assert stored["audio_exclude"] == "False"
     assert stored["audio_only_include"] == "False"
     assert stored["translate_from"] is None
+
+
+@pytest.mark.parametrize("kind", ["series", "movie"])
+@pytest.mark.parametrize("initial", [None, "[]", "['en']"])
+def test_wanted_recalculation_only_updates_changed_rows(profile_db, monkeypatch, kind, initial):
+    from app.database import TableEpisodes, TableMovies
+    from subtitles.indexer import movies, series
+
+    _seed_profile(profile_db)
+    if kind == "series":
+        _seed_show(profile_db, profile_id=1)
+        table, module, recalculate = TableEpisodes, series, series.list_missing_subtitles
+    else:
+        _seed_movie(profile_db, profile_id=1)
+        table, module, recalculate = TableMovies, movies, movies.list_missing_subtitles_movies
+    profile_db.execute(sa_update(table).values(missing_subtitles=initial))
+    # Count actual UPDATEs rather than merely the number of SQL statements.
+    profile_db.execute(text("CREATE TABLE wanted_updates (id INTEGER)"))
+    profile_db.execute(text(
+        f"CREATE TRIGGER count_wanted_update AFTER UPDATE OF missing_subtitles ON {table.__tablename__} "
+        "BEGIN INSERT INTO wanted_updates VALUES (NEW.id); END"
+    ))
+    _indexer_stubs(monkeypatch, module, profile_db, [dict(PARTIAL_ITEM)])
+    events, pruned = [], []
+    monkeypatch.setattr(module, "event_stream", lambda **k: events.append(k))
+    monkeypatch.setattr(module, "prune_mismatches_for_media", lambda *a: pruned.append(a))
+    recalculate()
+    recalculate()
+    assert profile_db.execute(sa_select(table.missing_subtitles)).scalar_one() == "['en']"
+    assert profile_db.execute(text("SELECT count(*) FROM wanted_updates")).scalar_one() == (
+        0 if initial == "['en']" else 1)
+    assert len(pruned) == 2
+    assert len(events) == 6
+
+
+def test_unscoped_wanted_recalculation_uses_local_episode_ids(profile_db, monkeypatch):
+    from app.database import TableEpisodes, TableShows
+    from subtitles.indexer import series
+
+    _seed_profile(profile_db)
+    _seed_show(profile_db, profile_id=1)
+    profile_db.execute(insert(TableShows).values(
+        id=11, sonarrSeriesId=10, arr_instance_id=2, path="/other", title="Other"))
+    profile_db.execute(insert(TableEpisodes).values(
+        id=101, series_id=11, sonarrSeriesId=10, sonarrEpisodeId=20,
+        arr_instance_id=2, path="/other/ep.mkv", title="Other episode",
+        season=1, episode=1, audio_language="[]", subtitles="[]", failedAttempts="[]",
+        missing_subtitles="['en']"))
+    _indexer_stubs(monkeypatch, series, profile_db, [dict(PARTIAL_ITEM)])
+    series.list_missing_subtitles()
+    rows = profile_db.execute(sa_select(TableEpisodes.id, TableEpisodes.missing_subtitles)
+                              .order_by(TableEpisodes.id)).all()
+    assert rows == [(100, "['en']"), (101, "[]")]
+
+
+def test_unscoped_wanted_recalculation_uses_local_movie_ids(profile_db, monkeypatch):
+    from app.database import TableMovies
+    from subtitles.indexer import movies
+
+    _seed_profile(profile_db)
+    _seed_movie(profile_db, profile_id=1)
+    profile_db.execute(insert(TableMovies).values(
+        id=101, radarrId=30, arr_instance_id=2, path="/other/movie.mkv",
+        title="Other movie", tmdbId="200", subtitles="[]", failedAttempts="[]",
+        audio_language="[]", missing_subtitles="['en']"))
+    _indexer_stubs(monkeypatch, movies, profile_db, [dict(PARTIAL_ITEM)])
+    movies.list_missing_subtitles_movies()
+    rows = profile_db.execute(sa_select(TableMovies.id, TableMovies.missing_subtitles)
+                              .order_by(TableMovies.id)).all()
+    assert rows == [(100, "['en']"), (101, "[]")]

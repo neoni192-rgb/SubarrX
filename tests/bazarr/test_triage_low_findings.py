@@ -195,13 +195,82 @@ def announcements(tmp_path, monkeypatch):
 
 
 def _write_announcements(announcements, payload):
-    path = os.path.join(announcements.args.config_dir, 'config', 'announcements.json')
+    path = os.path.join(announcements.args.config_dir, 'config', 'subarrx-announcements.json')
     if isinstance(payload, bytes):
         with open(path, 'wb') as handle:
             handle.write(payload)
     else:
         with open(path, 'w', encoding='utf-8') as handle:
             json.dump(payload, handle)
+
+
+def test_subarrx_release_cache_has_own_identity(tmp_path, monkeypatch):
+    from app import check_update
+
+    config_dir = tmp_path / 'config'
+    config_dir.mkdir()
+    old_cache = config_dir / 'releases.txt'
+    old_cache.write_text('[{"repo":"Bazarr+"}]', encoding='utf-8')
+    monkeypatch.setattr(check_update.args, 'config_dir', str(tmp_path))
+    monkeypatch.setattr(check_update, 'RELEASES_REPO', 'neoni192-rgb/SubarrX')
+    calls = []
+
+    def fetch(repo, label=None):
+        calls.append((repo, label))
+        return [{'name': 'v1.0.0-rc.5', 'date': '2026-12-01', 'repo': label}]
+
+    monkeypatch.setattr(check_update, '_fetch_repo_releases', fetch)
+    check_update.check_releases(startup=True)
+    assert calls[0] == ('neoni192-rgb/SubarrX', 'SubarrX')
+    assert all(repo != 'LavX/bazarr' for repo, _ in calls)
+    assert json.loads((config_dir / 'subarrx-releases.json').read_text())[0]['repo'] == 'SubarrX'
+    assert old_cache.read_text() == '[{"repo":"Bazarr+"}]'
+
+
+def test_dependency_release_is_not_an_application_update(tmp_path, monkeypatch):
+    from app import check_update
+
+    config_dir = tmp_path / 'config'
+    config_dir.mkdir()
+    (config_dir / 'subarrx-releases.json').write_text(json.dumps([{
+        'name': 'v99.0.0', 'repo': 'AI Subtitle Translator',
+        'prerelease': False, 'download_link': 'https://example.invalid/dependency.zip',
+    }]), encoding='utf-8')
+    monkeypatch.setattr(check_update.args, 'config_dir', str(tmp_path))
+    monkeypatch.setattr(check_update.args, 'no_update', False)
+    monkeypatch.setattr(check_update, 'RELEASES_REPO', 'neoni192-rgb/SubarrX')
+    monkeypatch.setattr(check_update.settings.general, 'branch', 'development')
+    monkeypatch.setenv('BAZARR_VERSION', '2.7.2')
+    monkeypatch.setattr(check_update, 'check_releases', lambda **kwargs: None)
+    downloads = []
+    monkeypatch.setattr(check_update, 'download_release', lambda **kwargs: downloads.append(kwargs))
+    check_update.check_if_new_update()
+    assert downloads == []
+
+
+def test_old_upstream_announcement_cache_is_ignored(announcements):
+    path = os.path.join(announcements.args.config_dir, 'config', 'announcements.json')
+    with open(path, 'w', encoding='utf-8') as handle:
+        json.dump({'data': [{'text': 'Old upstream', 'timestamp': 1_700_000_000}]}, handle)
+    assert announcements.get_online_announcements() == []
+
+
+def test_announcements_use_only_subarrx_feed(announcements, monkeypatch):
+    from unittest.mock import Mock
+    response = Mock(status_code=200, content=b'{"data":[]}')
+    response.json.return_value = {'data': []}
+    session = Mock()
+    session.get.return_value = response
+    monkeypatch.setattr(announcements, '_announcements_session', lambda: session)
+    announcements.get_announcements_to_file(startup=True)
+    session.get.assert_called_once_with(
+        url="https://raw.githubusercontent.com/neoni192-rgb/SubarrX/main/announcements.json",
+        timeout=30,
+    )
+    assert announcements.get_online_announcements() == []
+    response.status_code = 404
+    announcements.get_announcements_to_file(startup=True)
+    assert session.get.call_count == 2
 
 
 def test_an_announcement_without_the_flags_is_enabled_and_dismissible(announcements):

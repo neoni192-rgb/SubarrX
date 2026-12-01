@@ -75,7 +75,7 @@ interface FieldErrors {
  * saved row and Continue advances without creating a duplicate, turning the row
  * and use_<kind> back on first when either was switched off since.
  *
- * Every arr kind is optional, including Sonarr: Bazarr+ runs with no instance
+ * Every arr kind is optional, including Sonarr: SubarrX runs with no instance
  * at all. Skipping is the shell's job, so there is no skip control here.
  *
  * A step nobody filled in writes nothing. It used to post the untouched form,
@@ -201,7 +201,7 @@ const ArrStep: FC<ArrStepProps> = ({ kind, onNext, onBack, stepKey }) => {
     return found;
   };
 
-  // The row is what Bazarr+ syncs; the master switch is what lets it. Firing
+  // The row is what SubarrX syncs; the master switch is what lets it. Firing
   // both on the same tick left instances that never synced when the switch
   // failed, with nothing on screen to say so.
   const activate = () => {
@@ -211,7 +211,7 @@ const ArrStep: FC<ArrStepProps> = ({ kind, onNext, onBack, stepKey }) => {
         onSuccess: () => onNext(),
         onError: () =>
           setSaveError(
-            `${meta.label} was saved, but Bazarr+ could not turn it on. Open Settings, Connections after setup and enable ${meta.label} there.`,
+            `${meta.label} was saved, but SubarrX could not turn it on. Open Settings, Connections after setup and enable ${meta.label} there.`,
           ),
       },
     );
@@ -229,7 +229,7 @@ const ArrStep: FC<ArrStepProps> = ({ kind, onNext, onBack, stepKey }) => {
               setSaveError(
                 getArrInstanceErrorMessage(
                   error,
-                  `Bazarr+ could not turn ${existing.name} back on. Open Settings, Connections after setup and enable it there.`,
+                  `SubarrX could not turn ${existing.name} back on. Open Settings, Connections after setup and enable it there.`,
                 ),
               ),
           },
@@ -289,7 +289,7 @@ const ArrStep: FC<ArrStepProps> = ({ kind, onNext, onBack, stepKey }) => {
         setSaveError(
           getArrInstanceErrorMessage(
             error,
-            `Bazarr+ could not save the ${meta.label} connection.`,
+            `SubarrX could not save the ${meta.label} connection.`,
           ),
         ),
     });
@@ -318,7 +318,7 @@ const ArrStep: FC<ArrStepProps> = ({ kind, onNext, onBack, stepKey }) => {
               ? `${existing.name} has already synced its library, so setup cannot remove it on its own. After setup, you can delete it together with that library in Settings, Connections.`
               : getArrInstanceErrorMessage(
                   error,
-                  `Bazarr+ could not remove ${existing.name}. You can edit it in Settings, Connections after setup.`,
+                  `SubarrX could not remove ${existing.name}. You can edit it in Settings, Connections after setup.`,
                 ),
           ),
       },
@@ -368,7 +368,7 @@ const ArrStep: FC<ArrStepProps> = ({ kind, onNext, onBack, stepKey }) => {
               !update.isPending &&
               !settings.isPending && (
                 <Text size="sm">
-                  It is switched off, so Bazarr+ does not sync it. Continue
+                  It is switched off, so SubarrX does not sync it. Continue
                   turns it back on.
                 </Text>
               )}

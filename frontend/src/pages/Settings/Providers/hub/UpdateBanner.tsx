@@ -53,8 +53,8 @@ export const UpdateBanner: FunctionComponent<UpdateBannerProps> = ({
         <div className={styles.bannerBody}>
           <div className={styles.bannerTitle}>
             {n === 1
-              ? "1 Provider Hub change is staged. Restart Bazarr+ to apply it."
-              : `${n} Provider Hub changes are staged. Restart Bazarr+ to apply them.`}
+              ? "1 Provider Hub change is staged. Restart SubarrX to apply it."
+              : `${n} Provider Hub changes are staged. Restart SubarrX to apply them.`}
           </div>
           <div className={styles.bannerSubtitle}>
             Staged installs, updates, and removals finish after restart.
@@ -68,7 +68,7 @@ export const UpdateBanner: FunctionComponent<UpdateBannerProps> = ({
             loading={isMutating}
             onClick={handleRestart}
           >
-            Restart Bazarr now
+            Restart SubarrX now
           </Button>
         </div>
       </div>

@@ -21,7 +21,7 @@ const StepBusyContext = createContext<StepBusyContextValue | null>(null);
  * The shell owns the skip control, so it is the one thing on the page that can
  * take a step away from itself. That is fine for a step whose work starts when
  * the reader presses Continue, and wrong for the providers step: it installs
- * over the network and then restarts Bazarr+ to load what it staged. Skipping
+ * over the network and then restarts SubarrX to load what it staged. Skipping
  * mid-run left the installs finishing into a component nobody was rendering,
  * restarted the application under a reader who had moved on, and armed a health
  * poll whose cleanup had already gone.

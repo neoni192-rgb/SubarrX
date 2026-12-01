@@ -1,0 +1,769 @@
+{
+    "mode":  "indexed",
+    "episodes":  12,
+    "library_size":  12000,
+    "results":  [
+                    {
+                        "phase":  "cold",
+                        "wall_ms":  2375.177,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  18.702,
+                                                                     "p95_ms":  126.271,
+                                                                     "total_ms":  357.059
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.053,
+                                                                    "p95_ms":  0.095,
+                                                                    "total_ms":  0.702
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.125,
+                                                                       "p95_ms":  0.146,
+                                                                       "total_ms":  1.551
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  133.733,
+                                                                    "p95_ms":  278.421,
+                                                                    "total_ms":  1805.861
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.22,
+                                                                        "p95_ms":  1.157,
+                                                                        "total_ms":  3.422
+                                                                    },
+                                       "knowit_probe":  {
+                                                            "count":  12,
+                                                            "median_ms":  129.536,
+                                                            "p95_ms":  258.036,
+                                                            "total_ms":  1729.813
+                                                        },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  4.158,
+                                                                      "p95_ms":  8.163,
+                                                                      "total_ms":  62.498
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.203,
+                                                                         "p95_ms":  0.324,
+                                                                         "total_ms":  2.582
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.041,
+                                                          "p95_ms":  0.288,
+                                                          "total_ms":  0.888
+                                                      },
+                                       "sql_insert":  {
+                                                          "count":  36,
+                                                          "median_ms":  4.993,
+                                                          "p95_ms":  20.306,
+                                                          "total_ms":  283.877
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  129,
+                                                          "median_ms":  0.037,
+                                                          "p95_ms":  0.099,
+                                                          "total_ms":  5.604
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  38,
+                                                          "median_ms":  2.503,
+                                                          "p95_ms":  18.217,
+                                                          "total_ms":  161.435
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  174.176,
+                                                               "p95_ms":  319.726,
+                                                               "total_ms":  2338.783
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "repeat_manual",
+                        "wall_ms":  2713.007,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.418,
+                                                                     "p95_ms":  12.248,
+                                                                     "total_ms":  30.628
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.055,
+                                                                    "p95_ms":  0.073,
+                                                                    "total_ms":  0.694
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.127,
+                                                                       "p95_ms":  0.151,
+                                                                       "total_ms":  1.553
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  219.636,
+                                                                    "p95_ms":  297.304,
+                                                                    "total_ms":  2577.856
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.014,
+                                                                        "p95_ms":  0.017,
+                                                                        "total_ms":  0.175
+                                                                    },
+                                       "knowit_probe":  {
+                                                            "count":  12,
+                                                            "median_ms":  218.42,
+                                                            "p95_ms":  296.096,
+                                                            "total_ms":  2564.22
+                                                        },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.822,
+                                                                      "p95_ms":  13.47,
+                                                                      "total_ms":  62.255
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.206,
+                                                                         "p95_ms":  0.234,
+                                                                         "total_ms":  2.44
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.044,
+                                                          "p95_ms":  0.062,
+                                                          "total_ms":  0.608
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  93,
+                                                          "median_ms":  0.031,
+                                                          "p95_ms":  0.051,
+                                                          "total_ms":  3.282
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  38,
+                                                          "median_ms":  0.069,
+                                                          "p95_ms":  0.109,
+                                                          "total_ms":  2.653
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  225.995,
+                                                               "p95_ms":  317.065,
+                                                               "total_ms":  2709.929
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_seed",
+                        "wall_ms":  2906.913,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.395,
+                                                                     "p95_ms":  12.54,
+                                                                     "total_ms":  36.814
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.066,
+                                                                    "p95_ms":  0.16,
+                                                                    "total_ms":  0.944
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.128,
+                                                                       "p95_ms":  0.272,
+                                                                       "total_ms":  1.785
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  244.786,
+                                                                    "p95_ms":  351.809,
+                                                                    "total_ms":  2779.452
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.015,
+                                                                        "p95_ms":  0.02,
+                                                                        "total_ms":  0.182
+                                                                    },
+                                       "knowit_probe":  {
+                                                            "count":  11,
+                                                            "median_ms":  236.166,
+                                                            "p95_ms":  314.686,
+                                                            "total_ms":  2590.152
+                                                        },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.804,
+                                                                      "p95_ms":  6.726,
+                                                                      "total_ms":  35.503
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.2,
+                                                                         "p95_ms":  0.863,
+                                                                         "total_ms":  3.27
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.044,
+                                                          "p95_ms":  0.361,
+                                                          "total_ms":  0.951
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  105,
+                                                          "median_ms":  0.032,
+                                                          "p95_ms":  0.063,
+                                                          "total_ms":  4.372
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  37,
+                                                          "median_ms":  0.068,
+                                                          "p95_ms":  34.736,
+                                                          "total_ms":  170.942
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  255.009,
+                                                               "p95_ms":  366.097,
+                                                               "total_ms":  2904.238
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_hit",
+                        "wall_ms":  125.795,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.48,
+                                                                     "p95_ms":  3.189,
+                                                                     "total_ms":  25.016
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.055,
+                                                                    "p95_ms":  0.09,
+                                                                    "total_ms":  0.706
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.133,
+                                                                       "p95_ms":  0.497,
+                                                                       "total_ms":  2.011
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.534,
+                                                                    "p95_ms":  2.373,
+                                                                    "total_ms":  9.309
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.013,
+                                                                        "p95_ms":  0.02,
+                                                                        "total_ms":  0.163
+                                                                    },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.844,
+                                                                      "p95_ms":  6.919,
+                                                                      "total_ms":  34.392
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.197,
+                                                                         "p95_ms":  0.562,
+                                                                         "total_ms":  2.824
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.034,
+                                                          "p95_ms":  0.079,
+                                                          "total_ms":  0.568
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  105,
+                                                          "median_ms":  0.03,
+                                                          "p95_ms":  0.094,
+                                                          "total_ms":  6.892
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  26,
+                                                          "median_ms":  0.05,
+                                                          "p95_ms":  0.096,
+                                                          "total_ms":  1.447
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  8.659,
+                                                               "p95_ms":  14.555,
+                                                               "total_ms":  113.015
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_sidecar_removed",
+                        "wall_ms":  128.87,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  2.37,
+                                                                     "p95_ms":  3.048,
+                                                                     "total_ms":  29.23
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.071,
+                                                                    "p95_ms":  0.163,
+                                                                    "total_ms":  1.003
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.184,
+                                                                       "p95_ms":  0.536,
+                                                                       "total_ms":  2.518
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.872,
+                                                                    "p95_ms":  1.076,
+                                                                    "total_ms":  9.204
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.015,
+                                                                        "p95_ms":  0.1,
+                                                                        "total_ms":  0.31
+                                                                    },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  2.583,
+                                                                      "p95_ms":  3.685,
+                                                                      "total_ms":  32.615
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.297,
+                                                                         "p95_ms":  1.357,
+                                                                         "total_ms":  4.271
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.051,
+                                                          "p95_ms":  0.088,
+                                                          "total_ms":  0.755
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  105,
+                                                          "median_ms":  0.034,
+                                                          "p95_ms":  0.089,
+                                                          "total_ms":  4.693
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  26,
+                                                          "median_ms":  0.059,
+                                                          "p95_ms":  0.373,
+                                                          "total_ms":  5.427
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  10.837,
+                                                               "p95_ms":  16.98,
+                                                               "total_ms":  125.563
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_replaced",
+                        "wall_ms":  300.351,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.581,
+                                                                     "p95_ms":  2.659,
+                                                                     "total_ms":  23.832
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.06,
+                                                                    "p95_ms":  0.104,
+                                                                    "total_ms":  0.79
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.164,
+                                                                       "p95_ms":  0.501,
+                                                                       "total_ms":  2.281
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.592,
+                                                                    "p95_ms":  188.579,
+                                                                    "total_ms":  196.272
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.014,
+                                                                        "p95_ms":  0.259,
+                                                                        "total_ms":  0.448
+                                                                    },
+                                       "knowit_probe":  {
+                                                            "count":  1,
+                                                            "median_ms":  177.231,
+                                                            "p95_ms":  177.231,
+                                                            "total_ms":  177.231
+                                                        },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.998,
+                                                                      "p95_ms":  2.475,
+                                                                      "total_ms":  27.213
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.208,
+                                                                         "p95_ms":  0.335,
+                                                                         "total_ms":  2.682
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.039,
+                                                          "p95_ms":  0.167,
+                                                          "total_ms":  0.757
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  105,
+                                                          "median_ms":  0.034,
+                                                          "p95_ms":  0.084,
+                                                          "total_ms":  4.335
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  27,
+                                                          "median_ms":  0.055,
+                                                          "p95_ms":  5.271,
+                                                          "total_ms":  15.413
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  8.289,
+                                                               "p95_ms":  202.197,
+                                                               "total_ms":  294.9
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "deep_after_quick",
+                        "wall_ms":  2124.648,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.506,
+                                                                     "p95_ms":  3.021,
+                                                                     "total_ms":  25.008
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.059,
+                                                                    "p95_ms":  0.106,
+                                                                    "total_ms":  0.778
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.136,
+                                                                       "p95_ms":  0.182,
+                                                                       "total_ms":  1.698
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  163.863,
+                                                                    "p95_ms":  200.824,
+                                                                    "total_ms":  2018.764
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.014,
+                                                                        "p95_ms":  0.046,
+                                                                        "total_ms":  0.214
+                                                                    },
+                                       "knowit_probe":  {
+                                                            "count":  12,
+                                                            "median_ms":  156.014,
+                                                            "p95_ms":  191.529,
+                                                            "total_ms":  1945.619
+                                                        },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.821,
+                                                                      "p95_ms":  7.02,
+                                                                      "total_ms":  31.756
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.203,
+                                                                         "p95_ms":  0.369,
+                                                                         "total_ms":  2.605
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.038,
+                                                          "p95_ms":  0.186,
+                                                          "total_ms":  0.752
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  93,
+                                                          "median_ms":  0.033,
+                                                          "p95_ms":  0.069,
+                                                          "total_ms":  3.628
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  38,
+                                                          "median_ms":  0.07,
+                                                          "p95_ms":  7.141,
+                                                          "total_ms":  58.562
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  171.899,
+                                                               "p95_ms":  212.81,
+                                                               "total_ms":  2121.946
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_reseed",
+                        "wall_ms":  2072.993,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.413,
+                                                                     "p95_ms":  5.555,
+                                                                     "total_ms":  25.129
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.066,
+                                                                    "p95_ms":  0.322,
+                                                                    "total_ms":  1.231
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.14,
+                                                                       "p95_ms":  0.43,
+                                                                       "total_ms":  2.272
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  172.413,
+                                                                    "p95_ms":  226.584,
+                                                                    "total_ms":  1965.837
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.015,
+                                                                        "p95_ms":  0.028,
+                                                                        "total_ms":  0.209
+                                                                    },
+                                       "knowit_probe":  {
+                                                            "count":  11,
+                                                            "median_ms":  168.277,
+                                                            "p95_ms":  205.694,
+                                                            "total_ms":  1856.421
+                                                        },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.835,
+                                                                      "p95_ms":  5.046,
+                                                                      "total_ms":  30.266
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.21,
+                                                                         "p95_ms":  0.466,
+                                                                         "total_ms":  2.863
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.039,
+                                                          "p95_ms":  0.322,
+                                                          "total_ms":  0.88
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  105,
+                                                          "median_ms":  0.032,
+                                                          "p95_ms":  0.077,
+                                                          "total_ms":  5.177
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  37,
+                                                          "median_ms":  0.078,
+                                                          "p95_ms":  14.857,
+                                                          "total_ms":  89.974
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  183.641,
+                                                               "p95_ms":  231.909,
+                                                               "total_ms":  2069.55
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_ignore_ass",
+                        "wall_ms":  191.133,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.047,
+                                                                     "p95_ms":  1.292,
+                                                                     "total_ms":  14.53
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.054,
+                                                                    "p95_ms":  0.073,
+                                                                    "total_ms":  0.671
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.128,
+                                                                       "p95_ms":  0.158,
+                                                                       "total_ms":  1.581
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.55,
+                                                                    "p95_ms":  0.695,
+                                                                    "total_ms":  6.893
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.014,
+                                                                        "p95_ms":  0.053,
+                                                                        "total_ms":  0.224
+                                                                    },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.69,
+                                                                      "p95_ms":  4.113,
+                                                                      "total_ms":  27.293
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.193,
+                                                                         "p95_ms":  0.428,
+                                                                         "total_ms":  2.659
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.04,
+                                                          "p95_ms":  0.063,
+                                                          "total_ms":  0.59
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  91,
+                                                          "median_ms":  0.034,
+                                                          "p95_ms":  0.062,
+                                                          "total_ms":  3.516
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  26,
+                                                          "median_ms":  0.078,
+                                                          "p95_ms":  17.683,
+                                                          "total_ms":  99.56
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  14.38,
+                                                               "p95_ms":  24.799,
+                                                               "total_ms":  188.341
+                                                           }
+                                   }
+                    },
+                    {
+                        "phase":  "quick_restore_ass",
+                        "wall_ms":  155.148,
+                        "stages":  {
+                                       "_log_embedded_history":  {
+                                                                     "count":  14,
+                                                                     "median_ms":  1.374,
+                                                                     "p95_ms":  1.751,
+                                                                     "total_ms":  19.652
+                                                                 },
+                                       "add_combined_outputs":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.056,
+                                                                    "p95_ms":  0.09,
+                                                                    "total_ms":  0.759
+                                                                },
+                                       "add_sync_engine_outputs":  {
+                                                                       "count":  12,
+                                                                       "median_ms":  0.146,
+                                                                       "p95_ms":  0.275,
+                                                                       "total_ms":  1.974
+                                                                   },
+                                       "embedded_subs_reader":  {
+                                                                    "count":  12,
+                                                                    "median_ms":  0.535,
+                                                                    "p95_ms":  3.073,
+                                                                    "total_ms":  9.114
+                                                                },
+                                       "guess_external_subtitles":  {
+                                                                        "count":  12,
+                                                                        "median_ms":  0.013,
+                                                                        "p95_ms":  0.019,
+                                                                        "total_ms":  0.168
+                                                                    },
+                                       "list_missing_subtitles":  {
+                                                                      "count":  14,
+                                                                      "median_ms":  1.695,
+                                                                      "p95_ms":  2.934,
+                                                                      "total_ms":  25.257
+                                                                  },
+                                       "search_external_subtitles":  {
+                                                                         "count":  12,
+                                                                         "median_ms":  0.198,
+                                                                         "p95_ms":  0.895,
+                                                                         "total_ms":  3.286
+                                                                     },
+                                       "sql_delete":  {
+                                                          "count":  14,
+                                                          "median_ms":  0.041,
+                                                          "p95_ms":  0.115,
+                                                          "total_ms":  0.688
+                                                      },
+                                       "sql_select":  {
+                                                          "count":  105,
+                                                          "median_ms":  0.03,
+                                                          "p95_ms":  0.062,
+                                                          "total_ms":  4.026
+                                                      },
+                                       "sql_update":  {
+                                                          "count":  26,
+                                                          "median_ms":  0.058,
+                                                          "p95_ms":  8.983,
+                                                          "total_ms":  54.306
+                                                      },
+                                       "store_subtitles":  {
+                                                               "count":  12,
+                                                               "median_ms":  11.223,
+                                                               "p95_ms":  17.154,
+                                                               "total_ms":  151.284
+                                                           }
+                                   }
+                    }
+                ]
+}

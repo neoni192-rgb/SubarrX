@@ -200,7 +200,7 @@ describe("deleting an instance that owns a synced library", () => {
         "This instance still has a synced library",
       );
       expect(modal).toHaveTextContent(
-        `Bazarr+ still holds ${media.join(", ")}, 4 history entries, 5 exclusion records and 1 root folder record from ${label}, so its last instance cannot be deleted on its own.`,
+        `SubarrX still holds ${media.join(", ")}, 4 history entries, 5 exclusion records and 1 root folder record from ${label}, so its last instance cannot be deleted on its own.`,
       );
       // The counts are every record of the kind, not only what it synced.
       expect(modal).not.toHaveTextContent("synced from it");
@@ -227,7 +227,7 @@ describe("deleting an instance that owns a synced library", () => {
         "Video and subtitle files on disk are not touched",
       );
       expect(confirm).toHaveTextContent(
-        `Delete Old ${kind} (${label}) together with every ${label} record Bazarr+ holds:`,
+        `Delete Old ${kind} (${label}) together with every ${label} record SubarrX holds:`,
       );
       expect(confirm).toHaveTextContent(
         `This is your last ${label} instance, so Use ${label} is switched off too. Switch it back on when you add a new instance.`,
@@ -259,14 +259,14 @@ describe("deleting an instance that owns a synced library", () => {
       name: "Delete with its synced library",
     });
     expect(modal).toHaveTextContent(
-      "Bazarr+ still holds 1 series, 2 episodes, 4 history entries, 5 exclusion records and 1 root folder record synced from it, so it cannot be deleted on its own.",
+      "SubarrX still holds 1 series, 2 episodes, 4 history entries, 5 exclusion records and 1 root folder record synced from it, so it cannot be deleted on its own.",
     );
     await user.click(offer);
     const confirm = await screen.findByRole("dialog", {
       name: "Delete instance and its library",
     });
     expect(confirm).toHaveTextContent(
-      "Delete Old sonarr (Sonarr) together with everything Bazarr+ synced from it:",
+      "Delete Old sonarr (Sonarr) together with everything SubarrX synced from it:",
     );
     // Another Sonarr instance remains, so nothing is switched off.
     expect(confirm).not.toHaveTextContent("switched off");

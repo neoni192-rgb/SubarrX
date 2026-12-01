@@ -1864,7 +1864,11 @@ def runtime_provider_configs() -> dict[str, dict[str, Any]]:
         # (the worker config is laid over it), so only a field neither
         # source supplies keeps the provider out. Say why on the
         # installation once, not on every pool build.
-        if _unsatisfied_secret_fields(provider_id, installation, state):
+        # Use the same decoded snapshot for admission and worker config.
+        # A second decode would repeat secret-store and manifest work and
+        # could disagree with the first one if a credential became unreadable.
+        effective, undecryptable = _effective_installation_config(installation, state)
+        if any(not _settings_section_supplies(provider_id, field) for field in undecryptable):
             if installation.get("last_error") != DECRYPT_FAILED_MESSAGE:
                 _record_provider_last_error(provider_id, DECRYPT_FAILED_MESSAGE)
             continue
@@ -1874,7 +1878,7 @@ def runtime_provider_configs() -> dict[str, dict[str, Any]]:
             # The note was only ever the echo of the block, so leaving it
             # would keep asking for a re-entry that already happened.
             _record_provider_last_error(provider_id, None)
-        configs[provider_id] = _effective_installation_config(installation, state)[0]
+        configs[provider_id] = effective
     return configs
 
 
@@ -1890,19 +1894,6 @@ def _settings_section_supplies(provider_id: str, field: str) -> bool:
         return section.get(field) not in (None, "", [], {})
     except Exception:
         return False
-
-
-def _unsatisfied_secret_fields(provider_id: str, installation: dict[str, Any],
-                               state: dict[str, Any] | None = None) -> set[str]:
-    """The installation's secret fields whose stored value will not
-    decrypt and whose settings section supplies no live value either:
-    exactly the ones that leave the provider without a credential."""
-    _effective, undecryptable = _effective_installation_config(installation, state)
-    return {
-        field
-        for field in undecryptable
-        if not _settings_section_supplies(provider_id, field)
-    }
 
 
 # The state-derived inputs of the decrypt block, cached per state.json
@@ -2078,14 +2069,14 @@ def test_provider_connection(provider_id: str) -> dict[str, Any] | None:
     ) as job:
         if provider.get("pending_restart") or provider.get("state") != "active":
             job.update(
-                message="Restart Bazarr+ before testing this staged plugin",
+                message="Restart SubarrX before testing this staged plugin",
                 details={"status": "pending_restart"},
             )
             return {
                 "provider_id": provider_id,
                 "ok": False,
                 "status": "pending_restart",
-                "message": "Restart Bazarr+ before testing this staged plugin",
+                "message": "Restart SubarrX before testing this staged plugin",
             }
 
         manifest_data = provider.get("manifest")
@@ -2390,7 +2381,7 @@ def _catalog_binding(
 ) -> tuple[str | None, bool]:
     """The catalog source an install of ``manifest`` binds to, and its trust.
 
-    Only an entry Bazarr+ holds binds an install: one whose manifest equals this
+    Only an entry SubarrX holds binds an install: one whose manifest equals this
     one apart from ``source.trusted``, from ``source_id`` when it is given, else a
     trusted source first. A forged manifest matches no trusted entry and installs
     untrusted. The manifest's own source fields are data, never its identity.
@@ -2442,10 +2433,10 @@ def _install_refusal(state: dict[str, Any], source_id: str | None, provider_id: 
 
 
 def _with_origin(provider: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    """A serialized installation with its origin and the source Bazarr+ bound it to.
+    """A serialized installation with its origin and the source SubarrX bound it to.
 
     The stored ``source_id`` is authoritative once the install is bound; the name
-    comes from Bazarr+'s own source record, never from the manifest. An install
+    comes from SubarrX's own source record, never from the manifest. An install
     that is not bound, or whose source is gone, has no source name.
     """
     result = dict(provider)
@@ -2661,10 +2652,10 @@ def _stage_validated(
         if is_update:
             message = (
                 f"Staged update {existing_version} -> {validated.version} "
-                f"(restart Bazarr+ to activate)"
+                f"(restart SubarrX to activate)"
             )
         else:
-            message = f"Staged install of v{validated.version} (restart Bazarr+ to activate)"
+            message = f"Staged install of v{validated.version} (restart SubarrX to activate)"
         job.update(message=message)
         return _redact_installation(installation)
 
@@ -2689,7 +2680,7 @@ def stage_install(
     manifest: dict[str, Any], install_timeout: float | None = None, checkpoint=None,
     source_id: str | None = None,
 ) -> dict[str, Any]:
-    """Install ``manifest``, bound to the catalog entry Bazarr+ holds for it.
+    """Install ``manifest``, bound to the catalog entry SubarrX holds for it.
 
     ``source_id`` names the source whose entry it is; without it, the entry whose
     manifest equals this one binds it. A manifest no entry holds installs
@@ -2768,7 +2759,7 @@ def resolve_catalog_install(
     version, name}``, or ProviderHubInstallError with the reason it is refused.
 
     A request names an entry by source, provider id and version. A raw manifest
-    is taken only when it equals an entry Bazarr+ holds, and then names that one.
+    is taken only when it equals an entry SubarrX holds, and then names that one.
     """
     entry = _requested_entry(load_state(), source_id, provider_id, version, manifest)
     return {
@@ -3004,7 +2995,7 @@ def remove_installation(provider_id: str) -> bool:
         if result == "removed_pending":
             job.update(message=f"Removed pending install of '{target_name}'")
             return True
-        job.update(message=f"Staged removal of '{target_name}' (restart Bazarr+ to finalize)")
+        job.update(message=f"Staged removal of '{target_name}' (restart SubarrX to finalize)")
         return True
 
 

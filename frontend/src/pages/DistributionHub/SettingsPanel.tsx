@@ -151,7 +151,7 @@ const SettingsPanel: FunctionComponent = () => {
               <Text size="xs" c="dimmed" mt="sm">
                 This endpoint implements a REST API shape used by
                 OpenSubtitles.com for interoperability with existing
-                OpenSubtitles-compatible media-center plugins. Bazarr+ is not
+                OpenSubtitles-compatible media-center plugins. SubarrX is not
                 affiliated with or endorsed by OpenSubtitles.com.
               </Text>
             </Card>

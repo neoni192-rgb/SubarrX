@@ -74,7 +74,7 @@ const SeerrStep: FC<WizardStepProps> = ({ onNext, onBack, stepKey }) => {
         },
         onError: () =>
           setSaveError(
-            "Bazarr+ could not save the Seerr connection. Try again, or add it later in Settings, Connections.",
+            "SubarrX could not save the Seerr connection. Try again, or add it later in Settings, Connections.",
           ),
       },
     );
@@ -117,7 +117,7 @@ const SeerrStep: FC<WizardStepProps> = ({ onNext, onBack, stepKey }) => {
         ) && (
           <Alert color="yellow" title="Limited Seerr permissions">
             This Seerr user cannot request both movies and series. Requests from
-            Bazarr+ will be refused. In Seerr, under Settings, Users, give this
+            SubarrX will be refused. In Seerr, under Settings, Users, give this
             user the Request Movies and Request Series permissions, then test
             again.
           </Alert>

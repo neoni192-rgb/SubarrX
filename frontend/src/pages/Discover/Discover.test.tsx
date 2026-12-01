@@ -1550,7 +1550,7 @@ describe("Discover return from local work", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("IMDb ID")).toHaveValue("tt1234567"),
     );
-    expect(screen.queryByText("Your Bazarr+")).not.toBeInTheDocument();
+    expect(screen.queryByText("Your SubarrX")).not.toBeInTheDocument();
   });
 
   it("restores the retrieval control and the scroll offset after returning from local work", async () => {

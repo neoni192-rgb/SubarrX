@@ -391,7 +391,24 @@ const SeriesEpisodesView: FunctionComponent = () => {
                     }
                   }}
                 >
-                  Scan Disk
+                  Scan Disk (Deep)
+                </Menu.Item>
+                <Menu.Item
+                  leftSection={<FontAwesomeIcon icon={faHardDrive} size="sm" />}
+                  disabled={
+                    !available || hasTask || series?.arr_instance_id == null
+                  }
+                  onClick={() => {
+                    if (series && series.arr_instance_id != null) {
+                      action({
+                        action: "quick-scan",
+                        seriesid: series.sonarrSeriesId,
+                        arr_instance_id: series.arr_instance_id,
+                      }).catch(() => undefined);
+                    }
+                  }}
+                >
+                  Quick Scan
                 </Menu.Item>
                 <Menu.Item
                   leftSection={<FontAwesomeIcon icon={faWrench} size="sm" />}

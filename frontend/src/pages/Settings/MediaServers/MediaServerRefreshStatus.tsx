@@ -43,7 +43,7 @@ function getStatusErrorMessage(
         ? null
         : "This instance has no library selected for that kind of media, so there is nothing to scan. Choose one and retry.";
     case "migration_failed":
-      return "The one-time import of this kind's old settings did not finish, so its instances are not being refreshed. Restarting Bazarr retries it.";
+      return "The one-time import of this kind's old settings did not finish, so its instances are not being refreshed. Restarting SubarrX retries it.";
     default:
       return null;
   }

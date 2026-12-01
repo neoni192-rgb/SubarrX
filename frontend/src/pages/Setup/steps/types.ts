@@ -1,10 +1,10 @@
 import type { FC } from "react";
 
 /**
- * What the user said they want Bazarr+ to do, asked once on the second screen.
+ * What the user said they want SubarrX to do, asked once on the second screen.
  *
  * "library" is the classic install: Sonarr, Radarr or Sportarr feed the
- * library and Bazarr+ fetches subtitles for it. "discover" is the install that
+ * library and SubarrX fetches subtitles for it. "discover" is the install that
  * needs no instance at all: search any title, preview, download to this device.
  * It is wizard-local and filters the step rail; nothing on the backend reads it
  * and nothing about it is locked in.

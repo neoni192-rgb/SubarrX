@@ -12,7 +12,7 @@ from collections import deque
 from typing import Union
 from threading import Thread, Lock, RLock
 
-from app import activity
+from app import activity, task_profile
 from app.event_handler import event_stream
 from app.config import settings
 from secret_store.scrub import scrub_text, scrub_value
@@ -162,6 +162,7 @@ class Job:
         self.progress_message = ""
         self.job_returned_value = job_returned_value
         self.error = None
+        self.warning = None
         self.action = None
         self.retryable = retryable
         self.retry_of = retry_of
@@ -471,6 +472,15 @@ class JobsQueue:
             if job.job_id == job_id:
                 return job.job_name
         return ""
+
+    def set_job_warning(self, job_id: int, warning: dict) -> bool:
+        """A completed job with explicit partial results, not a full success."""
+        with self._queue_lock:
+            for job in self.jobs_running_queue:
+                if job.job_id == job_id:
+                    job.warning = scrub_value(warning)
+                    return True
+        return False
 
     def set_job_action(self, job_id: int, action: dict) -> bool:
         """Offer the user something to do with this job once it has finished.
@@ -933,6 +943,7 @@ class JobsQueue:
         if not job:
             sleep(0.1)
             return False
+        profile_started = time.monotonic() if job.scheduler_run_id else None
         try:
             job.status = 'running'
             job.last_run_time = datetime.now(timezone.utc)
@@ -1001,6 +1012,8 @@ class JobsQueue:
             self.jobs_completed_queue.append(job)
             return True
         finally:
+            if profile_started is not None:
+                task_profile.queue_finished(job, profile_started)
             try:
                 # Discard any buffered progress for this job so the completion
                 # event is always the last thing the client sees for it.
@@ -1013,6 +1026,7 @@ class JobsQueue:
                     "status": job.status,  # 'completed', 'cancelled' or 'failed'
                     "progress_value": None,  # Trigger frontend API call to update the whole job payload
                     "error": job.error,
+                    "warning": job.warning if job.status == "completed" else None,
                     "action": job.action,
                 }
                 event_stream(type='jobs', action='update', payload=payload)

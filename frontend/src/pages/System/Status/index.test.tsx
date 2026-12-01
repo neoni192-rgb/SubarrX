@@ -153,7 +153,9 @@ describe("System Status", () => {
     customRender(<SystemStatusView />);
 
     expect(
-      await screen.findByText("Bazarr Version", undefined, { timeout: 8000 }),
+      await screen.findByText("Compatibility Version", undefined, {
+        timeout: 8000,
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Sonarr Version")).toBeNull();
     expect(screen.queryByText("Radarr Version")).toBeNull();
@@ -305,7 +307,9 @@ describe("System Status", () => {
     customRender(<SystemStatusView />);
 
     expect(
-      await screen.findByText("Bazarr Version", undefined, { timeout: 8000 }),
+      await screen.findByText("Compatibility Version", undefined, {
+        timeout: 8000,
+      }),
     ).toBeInTheDocument();
     expect(screen.queryByText("Emby Version")).toBeNull();
     expect(screen.queryByText("Plex Version")).toBeNull();
@@ -319,7 +323,7 @@ describe("System Status", () => {
     statusWith({
       buildCommit: "5c8d31197",
       buildDate: "2026-09-30",
-      packageVersion: "Bazarr+ v2.7.0 by LavX",
+      packageVersion: "SubarrX v1.0.0-rc.5 by SubarrX contributors",
     });
     customRender(<SystemStatusView />);
 
@@ -329,11 +333,9 @@ describe("System Status", () => {
       }),
     ).toBeInTheDocument();
     expect(await screen.findByText("Build")).toBeInTheDocument();
+    expect(await screen.findByText("SubarrX Package")).toBeInTheDocument();
     expect(
-      await screen.findByText("Last Released Package"),
-    ).toBeInTheDocument();
-    expect(
-      await screen.findByText("Bazarr+ v2.7.0 by LavX"),
+      await screen.findByText("SubarrX v1.0.0-rc.5 by SubarrX contributors"),
     ).toBeInTheDocument();
   });
 
@@ -346,10 +348,30 @@ describe("System Status", () => {
     customRender(<SystemStatusView />);
 
     expect(
-      await screen.findByText("Bazarr Version", undefined, { timeout: 8000 }),
+      await screen.findByText("Compatibility Version", undefined, {
+        timeout: 8000,
+      }),
     ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText("Build")).toBeNull();
     });
+  });
+
+  it("links to SubarrX support and identifies upstream guides separately", async () => {
+    statusWith({});
+    customRender(<SystemStatusView />);
+
+    expect(
+      await screen.findByRole("link", { name: "SubarrX on GitHub" }),
+    ).toHaveAttribute("href", "https://github.com/neoni192-rgb/SubarrX");
+    expect(
+      screen.getByRole("link", { name: "SubarrX documentation" }),
+    ).toHaveAttribute("href", "https://github.com/neoni192-rgb/SubarrX#readme");
+    expect(
+      screen.getByRole("link", { name: "SubarrX issues" }),
+    ).toHaveAttribute("href", "https://github.com/neoni192-rgb/SubarrX/issues");
+    expect(
+      screen.getByRole("link", { name: "Upstream Bazarr+ guides" }),
+    ).toHaveAttribute("href", "https://lavx.github.io/bazarr/guides/");
   });
 });

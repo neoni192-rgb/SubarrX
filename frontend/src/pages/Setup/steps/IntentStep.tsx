@@ -19,7 +19,7 @@ const CHOICES: PathChoice[] = [
     value: "library",
     title: "I run Sonarr, Radarr or Sportarr",
     description:
-      "Connect them and Bazarr+ fetches subtitles for everything in your library, automatically.",
+      "Connect them and SubarrX fetches subtitles for everything in your library, automatically.",
   },
   {
     value: "discover",
@@ -39,7 +39,7 @@ const IntentStep: FC<WizardStepProps> = ({ onNext, onBack }) => {
 
   return (
     <StepLayout
-      title="What do you want Bazarr+ to do for you?"
+      title="What do you want SubarrX to do for you?"
       layout="stacked"
       description="This only decides which steps we walk you through. Whatever you pick, everything else stays available in Settings, and you can connect the rest at any time."
       actions={
@@ -62,7 +62,7 @@ const IntentStep: FC<WizardStepProps> = ({ onNext, onBack }) => {
       <Radio.Group
         value={intent ?? ""}
         onChange={(value) => setIntent(value as WizardIntent)}
-        aria-label="What do you want Bazarr+ to do for you?"
+        aria-label="What do you want SubarrX to do for you?"
       >
         <Stack gap="sm">
           {CHOICES.map((choice) => (

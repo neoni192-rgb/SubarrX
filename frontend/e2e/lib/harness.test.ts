@@ -37,12 +37,81 @@ import { ensureRecommendedProviders, INSTALL_ALLOWANCE_MS } from "./providers";
 import { readSharedRecord, sharedBazarr } from "./shared";
 
 /**
- * A real event loop turn, held before any test replaces the timers with fake
- * ones. The fake clock only moves where a test drives it, and a real turn is
- * how the real filesystem the lock and the record live on gets to answer
- * while the clock is being driven.
+ * Advance the simulated clock only when real filesystem and port-probe
+ * operations have settled. Their duration is not part of the simulated
+ * startup stages. The mocks below delegate to the actual Node operations;
+ * lock acquisition, filesystem errors and port occupancy remain real.
  */
-const realTimeout = setTimeout;
+const realImmediate = setImmediate;
+const pendingIO = new Set<Promise<unknown>>();
+
+function trackIO<T>(operation: Promise<T>): Promise<T> {
+  const completion = operation.then(
+    () => undefined,
+    () => undefined,
+  );
+  pendingIO.add(completion);
+  void completion.then(() => pendingIO.delete(completion));
+  return operation;
+}
+
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    mkdir: (...args: Parameters<typeof actual.mkdir>) =>
+      trackIO(actual.mkdir(...args)),
+    readFile: (...args: Parameters<typeof actual.readFile>) =>
+      trackIO(actual.readFile(...args)),
+    writeFile: (...args: Parameters<typeof actual.writeFile>) =>
+      trackIO(actual.writeFile(...args)),
+    rm: (...args: Parameters<typeof actual.rm>) => trackIO(actual.rm(...args)),
+  };
+});
+
+vi.mock("node:net", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:net")>();
+  return {
+    ...actual,
+    createServer: (...args: Parameters<typeof actual.createServer>) => {
+      const server = actual.createServer(...args);
+      // Only the no-handler servers used by the port scan are short-lived
+      // probes. The actual listening server in the bounded HTTP test is not.
+      if (args.length === 0) {
+        void trackIO(
+          new Promise<void>((resolve) => {
+            server.once("close", resolve);
+            server.once("error", resolve);
+          }),
+        );
+      }
+      return server;
+    },
+  };
+});
+
+async function drainIO() {
+  do {
+    await Promise.all([...pendingIO]);
+    await new Promise<void>((resolve) => realImmediate(resolve));
+  } while (pendingIO.size > 0);
+}
+
+async function driveClockUntil(settled: () => boolean, maxSteps: number) {
+  for (let step = 0; step < maxSteps; step += 1) {
+    await drainIO();
+    if (settled()) return;
+    if (vi.getTimerCount() === 0) {
+      throw new Error("Harness operation is pending without a timer or I/O");
+    }
+    await vi.advanceTimersToNextTimerAsync();
+  }
+  await drainIO();
+  expect(
+    settled(),
+    "Harness operation exceeded its simulated event budget",
+  ).toBe(true);
+}
 
 interface FakeContainer {
   name: string;
@@ -636,10 +705,7 @@ describe("container names and labels", () => {
           outcome = { ok: false, error };
         },
       );
-      for (let step = 0; outcome === null && step < 300; step += 1) {
-        await vi.advanceTimersByTimeAsync(5_000);
-        await new Promise((resolve) => realTimeout(resolve, 0));
-      }
+      await driveClockUntil(() => outcome !== null, 300);
       expect(outcome).toMatchObject({
         ok: false,
         error: { killed: true, signal: "SIGTERM" },
@@ -1101,12 +1167,7 @@ describe("the sub-path variant", () => {
           outcome = { ok: false, error };
         },
       );
-      // Keep the fake clock moving until the start finishes; it never
-      // advances on its own. Two phases of 150 seconds need well under
-      // this many 5-second steps, and the caps end the loop anyway.
-      for (let step = 0; outcome === null && step < 200; step += 1) {
-        await vi.advanceTimersByTimeAsync(5_000);
-      }
+      await driveClockUntil(() => outcome !== null, 200);
       expect(outcome).toEqual({ ok: true });
       // The delayed start fits the test's budget: the allowance covers the
       // second readiness phase, which a one-phase budget would not.
@@ -1269,14 +1330,7 @@ describe("the shared instance", () => {
           outcome = { ok: false, error };
         },
       );
-      // The clock is driven in small steps: the real I/O of the start
-      // (the port scan, the lock, the record) is answered in real turns
-      // the fake clock never moves in, and a big blind step would charge
-      // it fake time that has nothing to do with the stages.
-      for (let step = 0; outcome === null && step < 2_500; step += 1) {
-        await vi.advanceTimersByTimeAsync(1_000);
-        await new Promise((resolve) => realTimeout(resolve, 0));
-      }
+      await driveClockUntil(() => outcome !== null, 2_500);
       expect(outcome).toEqual({ ok: true });
       const elapsed = Date.now() - start;
       const allowance = startupAllowanceMs();
@@ -1324,14 +1378,13 @@ describe("the shared instance", () => {
           },
         ),
       );
-      for (
-        let step = 0;
-        outcomes.some((outcome) => outcome === null) && step < 400;
-        step += 1
-      ) {
-        await vi.advanceTimersByTimeAsync(5_000);
-        await new Promise((resolve) => realTimeout(resolve, 0));
-      }
+      // Each waiter poll is a separate timer event. The bound covers the
+      // startup deadline plus the final reuse key read, without charging
+      // real I/O time to the fake clock.
+      await driveClockUntil(
+        () => outcomes.every((outcome) => outcome !== null),
+        3_000,
+      );
       await Promise.allSettled(callers);
       // The waiter got the starter's record, not the timeout message.
       expect(outcomes[0]).toEqual({ ok: true });

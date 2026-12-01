@@ -5,10 +5,10 @@ name: CI
 #
 # What runs, and when:
 #
-# - A pull request into development, or into any other branch but master,
+# - A pull request into develop, or any branch except main/master,
 #   runs every suite once, on the Python the Docker image ships, split into
 #   parallel jobs so the verdict arrives in about ten minutes.
-# - A push to development or master, the release pull request into master,
+# - A push to main/develop or a legacy integration branch, a release PR,
 #   the weekly schedule and a manual run add the other supported Python
 #   versions, with exactly the same jobs and steps on each.
 # - A change that touches documentation only runs the Docs job and skips the
@@ -23,7 +23,7 @@ on:
   # filter here is what let changes to README.md, site/install.sh and the
   # getting-started guide, all three read by a test, land without running it.
   push:
-    branches: [master, development]
+    branches: [main, develop, master, development]
   # No branches filter on purpose. A stacked pull request, one whose base is
   # another feature branch rather than development, got no CI at all under
   # `branches: [master, development]`: GitHub simply did not trigger, and the
@@ -33,7 +33,7 @@ on:
   pull_request:
   # The full matrix once a week, so a dependency release that breaks one of
   # the older interpreters is found without waiting for the next merge.
-  # GitHub runs schedules on the default branch, master, from its copy of this
+  # GitHub runs schedules on the default branch, main, from its copy of this
   # file.
   schedule:
     - cron: "23 4 * * 1"
@@ -42,9 +42,9 @@ on:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   # A newer push supersedes a pull request's run and a development run alike.
-  # Runs on master are the record of what a release was built from, so they
+  # Runs on main/master are the record of what a release was built from, so they
   # are never cancelled.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
 permissions:
   contents: read
@@ -468,6 +468,9 @@ jobs:
       - *python-dependencies
       - *dev-dependencies
 
+      - name: pytest task profile regression
+        run: pytest tests/bazarr/test_task_profile.py -v --tb=short
+
       - name: pytest previously unguarded suites
         # These existed but were never collected by CI, so their assertions protected
         # nothing. Backfilled wholesale; test_ci_guard_list.py fails if a new test file
@@ -491,6 +494,7 @@ jobs:
             tests/bazarr/test_backup_contract.py \
             tests/bazarr/test_build_stamp.py \
             tests/bazarr/test_ci_guard_list.py \
+            tests/bazarr/test_episode_path_index.py \
             tests/bazarr/test_ci_plan.py \
             tests/bazarr/test_combine_aligner.py \
             tests/bazarr/test_combine_api_dto.py \

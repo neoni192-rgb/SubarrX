@@ -9,7 +9,7 @@ type Stage = "install" | "configure";
 
 /**
  * Providers onboarding step. It has two sub-stages: install (pick + install
- * providers, which restarts Bazarr+) and configure (enable + set credentials).
+ * providers, which restarts SubarrX) and configure (enable + set credentials).
  *
  * The stage is DERIVED from whether any providers are already installed, not
  * latched on first render. This is what makes the post-restart resume work:

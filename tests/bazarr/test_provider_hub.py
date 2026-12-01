@@ -2068,6 +2068,44 @@ def test_update_provider_with_failing_encrypter_stores_nothing(tmp_path, monkeyp
     assert "unit-secret" not in json.dumps(load_state())
 
 
+@pytest.mark.parametrize("section_supplies", [False, True])
+def test_runtime_configs_decode_each_active_installation_once(monkeypatch, section_supplies):
+    from provider_hub import service
+
+    installations = {
+        "working": {"provider_id": "working", "active_version": "1"},
+        "broken": {"provider_id": "broken", "active_version": "1"},
+        "inactive": {"provider_id": "inactive", "active_version": None},
+    }
+    state = {"installations": installations}
+    monkeypatch.setattr(service, "load_state", lambda: state)
+    calls, notes = [], []
+    effective = {"region": "eu"}
+    def decode(installation, source):
+        assert source is state
+        name = installation["provider_id"]
+        calls.append(name)
+        return dict(effective), {"api_key"} if name == "broken" else set()
+    monkeypatch.setattr(service, "_effective_installation_config", decode)
+    monkeypatch.setattr(service, "_settings_section_supplies",
+                        lambda provider, field: section_supplies)
+    monkeypatch.setattr(service, "_record_provider_last_error",
+                        lambda *args: notes.append(args))
+
+    first = service.runtime_provider_configs()
+    assert calls == ["working", "broken"]
+    assert first["working"] == effective
+    assert ("broken" in first) is section_supplies
+    assert notes == ([] if section_supplies else [
+        ("broken", service.DECRYPT_FAILED_MESSAGE)])
+    # No new process-wide cache: every later refresh reads current config.
+    effective["region"] = "us"
+    second = service.runtime_provider_configs()
+    assert second["working"] == {"region": "us"}
+    assert first["working"] == {"region": "eu"}
+    assert calls == ["working", "broken"] * 2
+
+
 def test_runtime_config_omits_provider_with_undecryptable_secret(tmp_path, monkeypatch):
     """A stored secret that will not decrypt never reaches the worker as the
     credential: the provider is left out of the runtime configs and the

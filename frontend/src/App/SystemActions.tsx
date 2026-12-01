@@ -19,10 +19,10 @@ export default function SystemActions() {
         leftSection={<FontAwesomeIcon icon={faArrowRotateLeft} />}
         onClick={() =>
           openConfirmModal({
-            title: "Restart Bazarr+",
+            title: "Restart SubarrX",
             children: (
               <Text size="sm">
-                Are you sure you want to restart Bazarr+? The service will be
+                Are you sure you want to restart SubarrX? The service will be
                 temporarily unavailable.
               </Text>
             ),
@@ -39,10 +39,10 @@ export default function SystemActions() {
         leftSection={<FontAwesomeIcon icon={faPowerOff} />}
         onClick={() =>
           openConfirmModal({
-            title: "Shutdown Bazarr+",
+            title: "Shutdown SubarrX",
             children: (
               <Text size="sm">
-                Are you sure you want to shut down Bazarr+? You will need to
+                Are you sure you want to shut down SubarrX? You will need to
                 manually restart the service.
               </Text>
             ),

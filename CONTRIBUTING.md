@@ -1,4 +1,4 @@
-# Contributing to Bazarr+
+# Contributing to SubarrX
 
 ## Tools required
 
@@ -12,33 +12,33 @@
 
 ### Branch model
 
-- `master` contains stable releases, tagged with semver versions (e.g., `v2.0.0`, `v2.1.0`)
-- `development` is the integration branch where upstream merges and new features land
-- Feature branches are created from `development` and merged back via PR
+- `main` contains stable, verified SubarrX source.
+- `develop` is the integration branch for new features and fixes.
+- Create focused feature branches from `develop` and submit pull requests back to it.
+- `master` preserves the upstream baseline; it is not the SubarrX release branch.
 
 ### Rules
 
-- `master` is not merged back to `development`
-- All feature branches are branched from `development`
-- Cherry-picked upstream fixes go into `development` first, never directly to `master`
+- Promote verified changes from `develop` to `main`.
+- Review upstream fixes on a feature branch before integration.
+- Do not use inherited upstream publishing workflows for SubarrX releases.
 
 ## Upstream relationship
 
-Bazarr+ is a hard fork of [upstream Bazarr](https://github.com/morpheus65535/bazarr). There is no automatic synchronization. Bug fixes from upstream may be cherry-picked selectively when relevant, but upstream releases are not merged wholesale.
+SubarrX is based on [Bazarr+](https://github.com/LavX/bazarr), itself a fork of [Bazarr](https://github.com/morpheus65535/bazarr). Upstream fixes are reviewed and integrated selectively. Preserve original notices and attribution.
 
-## Subtitle providers go in the catalog, not here
+## Subtitle provider contributions
 
-If you are fixing or adding a **subtitle provider**, it does not belong in this repository.
+Prefer Provider Hub plugins for provider-specific changes. Core integration changes can be proposed in SubarrX.
 
 Providers ship as plugins in the [Bazarr+ provider catalog](https://github.com/LavX/bazarr-provider-catalog)
 and are installed at runtime through the Provider Hub. That is deliberate: a catalog fix reaches
-users as a plugin release, instead of waiting for a Bazarr+ release, and a provider that breaks
+users as a plugin release, instead of waiting for an application release, and a provider that breaks
 cannot take the application down with it, because the Hub runs plugins out of process.
 
 The built-in providers under `custom_libs/subliminal_patch/providers/` are **legacy**. They are
-deprecated and will be removed after v3.0.0, and they are not maintained. Each portable one carries
-a header saying so. A pull request that patches one will most likely be asked to move to the
-catalog, which is wasted effort for you, so please start there.
+legacy implementations inherited from upstream. No SubarrX removal date is announced. Each portable one carries
+a header saying so. Prefer the catalog for portable provider changes.
 
 One exception to the release-independence above, worth knowing before you port anything: the
 Provider Hub will not let a plugin quietly take over a built-in provider id. An id has to be
@@ -62,11 +62,11 @@ API, the database, and the frontend, is contributed normally. The rule is about 
 ## Contribution workflow
 
 1. Fork the repository
-2. Create a feature branch from `development`
+2. Create a feature branch from `develop`
 3. Make your changes
 4. Write or update tests for your changes
 5. Run linting and tests, verify they pass
-6. Submit a PR targeting the `development` branch
+6. Submit a PR targeting the `develop` branch
 
 For major changes, open an issue first to discuss the approach.
 
@@ -138,7 +138,7 @@ refactor(scraper): simplify response parsing
 
 ## Submodules
 
-Bazarr+ includes the `ai-subtitle-translator` submodule (AI-powered subtitle translator).
+SubarrX inherits the `ai-subtitle-translator` submodule (AI-powered subtitle translator).
 
 Changes to it should be submitted to its repository:
 - [LavX/ai-subtitle-translator](https://github.com/LavX/ai-subtitle-translator)
@@ -151,8 +151,9 @@ lives on standalone at [LavX/opensubtitles-scraper](https://github.com/LavX/open
 
 ```bash
 # Clone with submodules
-git clone --recursive https://github.com/LavX/bazarr.git
-cd bazarr
+git clone --recursive https://github.com/neoni192-rgb/SubarrX.git
+cd SubarrX
+git switch develop
 
 # Backend
 pip install -r requirements.txt

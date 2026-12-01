@@ -221,7 +221,7 @@ def restore_missing_model_columns(connection, metadata=None):
                 # more than a repair should attempt.
                 logging.warning(
                     'BAZARR cannot restore the column %s.%s, it references another table '
-                    'and the constraint cannot be added afterwards. Bazarr+ will start, '
+                    'and the constraint cannot be added afterwards. SubarrX will start, '
                     'but that column stays missing.', table.name, column.name)
                 continue
 
@@ -230,7 +230,7 @@ def restore_missing_model_columns(connection, metadata=None):
                           if column.default is not None else 'it has no default')
                 logging.warning(
                     'BAZARR cannot restore the required column %s.%s, %s. '
-                    'Bazarr+ will start, but that column stays missing.',
+                    'SubarrX will start, but that column stays missing.',
                     table.name, column.name, reason)
                 continue
 
@@ -377,7 +377,7 @@ def restore_missing_model_indexes(engine, metadata=None):
             with engine.begin() as connection:
                 index.create(bind=connection)
         except Exception:
-            logging.warning('BAZARR could not create the index %s on %s. Bazarr+ will '
+            logging.warning('BAZARR could not create the index %s on %s. SubarrX will '
                             'start, but queries relying on it stay unindexed.',
                             index.name, table_name, exc_info=True)
             continue
@@ -476,7 +476,7 @@ def adopt_upstream_database(connection, migrations_directory=None):
         logging.error(
             'BAZARR this database is stamped with migration revision %s, which this build has '
             'no script for, but it has already been through Bazarr+\'s own migrations. It was '
-            'almost certainly created by a NEWER Bazarr+ than this one. Downgrading is not '
+            'almost certainly created by a newer Bazarr+ or SubarrX build. Downgrading is not '
             'supported: running these older migrations over it would corrupt it. Start the '
             'newer version again, or restore a backup taken before the upgrade.', revision)
         return None
@@ -487,10 +487,10 @@ def adopt_upstream_database(connection, migrations_directory=None):
                         revision, FORK_SHARED_ANCESTOR)
     else:
         logging.warning(
-            'BAZARR this database is stamped with migration revision %s, which Bazarr+ has no '
+            'BAZARR this database is stamped with migration revision %s, which SubarrX has no '
             'script for. It looks like a Bazarr database from a newer upstream than this fork '
-            'has adopted, so Bazarr+ is adopting it and continuing its own migrations from %s. '
-            'Please report revision %s at https://github.com/LavX/bazarr/issues, and keep a '
+            'has adopted, so SubarrX is adopting it and continuing its own migrations from %s. '
+            'Please report revision %s at https://github.com/neoni192-rgb/SubarrX/issues, and keep a '
             'backup of the database file.', revision, FORK_SHARED_ANCESTOR, revision)
 
     # Only the subtitle columns are touched here, not every gap the models
@@ -540,10 +540,10 @@ def explain_unknown_revision(revision):
     gives no clue that the database came from somewhere this fork cannot follow.
     """
     return (
-        f'This database is stamped with migration revision {revision}, which Bazarr+ has no '
+        f'This database is stamped with migration revision {revision}, which SubarrX has no '
         'script for. That normally means it was created by a newer upstream Bazarr than this '
-        'fork has adopted, and Bazarr+ cannot migrate it safely without knowing what that '
-        'revision changed. Please report it at https://github.com/LavX/bazarr/issues quoting '
+        'fork has adopted, and SubarrX cannot migrate it safely without knowing what that '
+        'revision changed. Please report it at https://github.com/neoni192-rgb/SubarrX/issues quoting '
         f'revision {revision}, and keep a backup of the database file.'
     )
 

@@ -43,7 +43,7 @@ const ORDER: MediaServerKind[] = ["plex", "jellyfin", "emby", "silo"];
  * there is a form to give it its own address.
  *
  * Every kind stays optional and Continue with nothing ticked writes nothing,
- * because Bazarr+ finds and downloads subtitles with no media server at all.
+ * because SubarrX finds and downloads subtitles with no media server at all.
  * Skipping is the shell's control.
  */
 const MediaServerStep: FC<WizardStepProps> = ({ onNext, onBack }) => {

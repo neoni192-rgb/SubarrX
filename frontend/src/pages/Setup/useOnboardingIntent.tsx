@@ -57,12 +57,12 @@ const OnboardingIntentContext = createContext<OnboardingIntentValue | null>(
 );
 
 /**
- * The answer to "what do you want Bazarr+ to do for you?", shared by the shell
+ * The answer to "what do you want SubarrX to do for you?", shared by the shell
  * (which filters the rail with it) and the steps that phrase themselves around
  * it.
  *
  * It is mirrored to localStorage for the same reason the step index is: the
- * providers step installs plugins and restarts Bazarr+, and the wizard resumes
+ * providers step installs plugins and restarts SubarrX, and the wizard resumes
  * through a hard redirect back to /setup. Without the mirror the rail would
  * change shape under the user halfway through setup.
  */

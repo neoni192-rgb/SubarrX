@@ -14,9 +14,9 @@ import type { WizardStepProps } from "./types";
 const WelcomeStep: FC<WizardStepProps> = ({ onNext }) => {
   return (
     <StepLayout
-      title="Welcome to Bazarr+"
+      title="Welcome to SubarrX"
       layout="stacked"
-      description="A few quick steps and you are running. The next screen asks what you want Bazarr+ to do, and we only ask for what that needs. You can change any of this later in Settings."
+      description="A few quick steps and you are running. The next screen asks what you want SubarrX to do, and we only ask for what that needs. You can change any of this later in Settings."
       actions={
         <Button onClick={onNext} size="md">
           Get started

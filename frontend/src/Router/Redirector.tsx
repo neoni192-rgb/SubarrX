@@ -29,13 +29,13 @@ const Redirector: FunctionComponent = () => {
   }, [data, navigate, needsOnboarding, isLoading]);
 
   // A settings read that failed is not a settings read still in flight. Without
-  // this branch the landing page of a Bazarr+ that cannot answer is a spinner
+  // this branch the landing page of a SubarrX that cannot answer is a spinner
   // that never stops, with no message and nothing to press, which is the first
   // thing a broken install shows its owner.
   if (isError && data === undefined) {
     return (
       <Center mih="60vh" p="md">
-        <Alert color="red" title="Bazarr+ did not answer" maw={520}>
+        <Alert color="red" title="SubarrX did not answer" maw={520}>
           <Stack gap="sm" align="flex-start">
             {error instanceof Error && error.message.length > 0
               ? error.message

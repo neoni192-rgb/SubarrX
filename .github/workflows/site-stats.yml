@@ -46,6 +46,7 @@ concurrency:
 
 jobs:
   stats:
+    if: github.repository == 'LavX/bazarr'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout gh-pages
