@@ -131,10 +131,10 @@ def language_from_payload(payload: dict[str, Any]):
     return Language(str(alpha3), country, **kwargs)
 
 
-def video_to_payload(video) -> dict[str, Any]:
+def video_to_payload(video, *, anime_search_hint=None) -> dict[str, Any]:
     is_episode = isinstance(video, Episode)
     is_movie = isinstance(video, Movie)
-    return {
+    payload = {
         "kind": "episode" if is_episode else "movie" if is_movie else video.__class__.__name__.lower(),
         "name": getattr(video, "name", None),
         "original_path": getattr(video, "original_path", None),
@@ -185,6 +185,14 @@ def video_to_payload(video) -> dict[str, Any]:
         },
     }
 
+    if anime_search_hint is not None:
+        from anime.search_hint import AnimeSearchHint
+        if not isinstance(anime_search_hint, AnimeSearchHint):
+            raise WorkerProtocolError("anime search hint must be host-generated")
+        hint = anime_search_hint.for_video(payload)
+        if hint is not None:
+            payload["anime_search_hint"] = hint
+    return payload
 
 # Display metadata is worker-controlled and cosmetic. It must never replace the
 # attributes the host derives from the validated payload: language is a babelfish

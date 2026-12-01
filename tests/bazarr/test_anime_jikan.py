@@ -213,3 +213,49 @@ def test_tvdb_fast_path_without_ids(tmp_path):
                               None, None, c)
     assert out.status == "NOT_FOUND"
     session.get.assert_not_called()
+
+
+
+def test_resolve_search_hint_matches_only_original_video(tmp_path):
+    from anime.search_hint import resolve_search_hint
+    from anime.season import LocalSeason
+    bridge = Mock()
+    bridge.season_ids.side_effect = [(123,), (456,)]
+    c, session = client(tmp_path, [season_response()])
+    local = LocalSeason(("Example Anime",), 2025, 12, True)
+    hint = resolve_search_hint(42, 2, 12, local, bridge, None, c)
+    video = {"kind": "episode", "series_tvdb_id": 42, "season": 2, "episode": 12}
+    assert hint.for_video(video) == {
+        "schema": 1, "purpose": "search_only", "method": "tvdb_season",
+        "tvdb_series_id": 42, "season": 2, "episode": 12, "mal_id": 123,
+        "mal_episode": 12}
+    for change in ({"series_tvdb_id": 43}, {"season": 1}, {"episode": 11},
+                   {"kind": "movie"}, {"episode": "12"}):
+        assert hint.for_video(dict(video, **change)) is None
+    assert session.get.call_count == 1
+
+
+def test_resolve_search_hint_split_cour(tmp_path):
+    from anime.search_hint import resolve_search_hint
+    from anime.season import LocalSeason
+    bridge = Mock()
+    bridge.season_ids.side_effect = [(123, 124), ()]
+    c, session = client(tmp_path, [
+        season_response(relations=[{"relation": "Sequel", "entry": [
+            {"type": "anime", "mal_id": 124}]}]),
+        season_response(mid=124, titles=[{"title": "Second part"}], year=2026)])
+    hint = resolve_search_hint(42, 2, 15, LocalSeason(("Example Anime",), 2025, 24, True),
+                               bridge, None, c)
+    assert (hint.episode, hint.mal_id, hint.mal_episode) == (15, 124, 3)
+    assert session.get.call_count == 2
+
+
+def test_resolve_search_hint_missing_never_guesses(tmp_path):
+    from anime.search_hint import resolve_search_hint
+    from anime.season import LocalSeason
+    c, session = client(tmp_path, [])
+    local = LocalSeason(("Example Anime",), 2025, 12, True)
+    assert resolve_search_hint(42, 2, 1, local, None, None, c) is None
+    assert resolve_search_hint(42, 0, 1, local, None, None, c) is None
+    assert resolve_search_hint(42, 2, 13, local, None, None, c) is None
+    session.get.assert_not_called()

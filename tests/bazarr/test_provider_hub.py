@@ -8473,3 +8473,21 @@ def test_a_malformed_state_document_refuses_a_hub_config_move(tmp_path, monkeypa
                         "could not be read, so the address was not changed")
     finally:
         remove_settings_section("examplehub")
+
+
+
+def test_optional_anime_search_hint_does_not_replace_official_coordinates():
+    from anime.search_hint import AnimeSearchHint
+    from provider_hub.protocol import WorkerProtocolError, video_to_payload
+
+    video = Episode("/media/show.mkv", "Example Show", 2, 15)
+    video.series_tvdb_id = 42
+    baseline = video_to_payload(video)
+    assert "anime_search_hint" not in baseline
+    hint = AnimeSearchHint(42, 2, 15, 123, 3)
+    payload = video_to_payload(video, anime_search_hint=hint)
+    assert payload.pop("anime_search_hint") == hint.for_video(baseline)
+    assert payload == baseline
+    assert video_to_payload(video, anime_search_hint=AnimeSearchHint(42, 2, 14, 123, 2)) == baseline
+    with pytest.raises(WorkerProtocolError):
+        video_to_payload(video, anime_search_hint={"purpose": "search_only"})
