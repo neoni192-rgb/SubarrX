@@ -396,3 +396,58 @@ def test_unknown_competing_date_blocks_uniqueness():
     result = corroborate(default_catalogue_index(), official,
                          replace(evidence, episodes=(*evidence.episodes, unknown)))
     assert result.status == "UNSUPPORTED"
+
+
+
+def coordination_bridge(al_number=2, mal_number=1, mal_id=456, al_id=123):
+    import json
+    import hashlib
+    from anime.anibridge import AniBridgeEpisodeIndex
+    raw = json.dumps({"tvdb_show:42:s2": {
+        f"anilist:{al_id}": {"14": str(al_number)},
+        f"mal:{mal_id}": {"14": str(mal_number)},
+    }}).encode()
+    return AniBridgeEpisodeIndex.from_bytes(raw, hashlib.sha256(raw).hexdigest())
+
+
+def test_coordinate_separate_mal_number():
+    from anime.coordination import coordinate
+    official, evidence = evidence_fixture()
+    # MAL episode 1, not AniList episode 2, carries the exact evidence.
+    evidence = replace(evidence, episodes=(
+        replace(evidence.episodes[1], number=1),
+        replace(evidence.episodes[0], number=2), evidence.episodes[2]))
+    idx = default_catalogue_index()
+    al_id = idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).catalogue.anilist_id
+    out = coordinate(idx, coordination_bridge(al_id=al_id), official, evidence)
+    assert out.status == "SEPARATE_NUMBERING"
+    assert out.mal_status == "CORROBORATED"
+    assert out.bridge.anilist.episode.episode == 2
+    assert out.bridge.mal.episode.episode == 1
+    assert idx.resolve_catalogue(42, 2, 14, tvdb_episode_id=102).status == "AMBIGUOUS"
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({"mal_number": 2}, "CONSISTENT_EVIDENCE"),
+    ({"mal_number": 1}, "UNRESOLVED"),
+    ({"mal_id": 999}, "CONFLICT"),
+    ({"al_number": 3}, "CONFLICT"),
+])
+def test_coordinate_competing_catalogue_claims(changes, expected):
+    from anime.coordination import coordinate
+    official, evidence = evidence_fixture()
+    idx = default_catalogue_index()
+    al_id = idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).catalogue.anilist_id
+    out = coordinate(idx, coordination_bridge(al_id=al_id, **changes), official, evidence)
+    assert out.status == expected
+
+
+def test_coordinate_missing_evidence_and_official_conflict():
+    from anime.coordination import coordinate
+    official, evidence = evidence_fixture()
+    idx = default_catalogue_index()
+    al_id = idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).catalogue.anilist_id
+    bridge = coordination_bridge(al_id=al_id, mal_number=2)
+    assert coordinate(idx, bridge, official).status == "UNVERIFIED"
+    assert coordinate(idx, bridge, replace(official, episode_id=999), evidence).status == "UNRESOLVED"
+    assert coordinate(idx, bridge, official, replace(evidence, complete=False)).status == "UNRESOLVED"
