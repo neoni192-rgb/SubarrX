@@ -1,26 +1,29 @@
-# Bazarr Development Environment
+# SubarrX Development Environment
 
-A complete Docker-based development environment for Bazarr with live code reloading for both backend and frontend.
+An inherited Docker-based development environment for SubarrX with live code reloading for both backend and frontend.
 
-> **Note**: This is the official Docker development setup for Bazarr. All Docker-related files are centralized here to avoid confusion and ensure consistency.
+> **Note**: This inherited setup is for local development only. It is not a verified SubarrX production installation and uses insecure example credentials. Do not expose it to untrusted networks.
 
 ## Quick Start
 
 ### 1. Clone your fork
 ```bash
-git clone https://github.com/YOUR_USERNAME/bazarr.git
-cd bazarr/dev-setup
+git clone https://github.com/neoni192-rgb/SubarrX.git
+cd SubarrX
+git switch develop
+git submodule update --init --recursive
+cd dev-setup
 ```
 
 ### 2. Run the setup script
 ```bash
 ./setup-dev.sh
 ```
-This will create the necessary directories, config files, and setup both Bazarr and Autopulse for development.
+This will create the necessary directories, config files, and setup both SubarrX and Autopulse for development.
 
 ### 3. Start development environment
 ```bash
-# Start Bazarr only
+# Start SubarrX only
 docker compose up --build
 
 # Or start with Autopulse for Plex integration testing
@@ -30,10 +33,10 @@ docker compose --profile autopulse up --build
 ### 4. Access applications
 **🌐 Open your browser to: http://localhost:5173**
 
-This is the Bazarr web interface with live reloading. The frontend automatically communicates with the backend API (port 6767).
+This is the SubarrX web interface with live reloading. The frontend automatically communicates with the backend API (port 6767).
 
 **Default credentials:**
-- **Bazarr**: Username: `admin`, Password: `admin`
+- **SubarrX**: Username: `admin`, Password: `admin`
 - **Autopulse**: Username: `admin`, Password: `password`
 - API Key: `bazarr` (for API access)
 
@@ -67,7 +70,7 @@ This is the Bazarr web interface with live reloading. The frontend automatically
 
 ### 🌐 **Port Configuration**
 - **5173**: Vite development server with hot reloading
-- **6767**: Bazarr backend API and web interface
+- **6767**: SubarrX backend API and web interface
 - **2875**: Autopulse service (when enabled)
 
 ## Development Workflow

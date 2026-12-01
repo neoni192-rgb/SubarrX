@@ -1,4 +1,6 @@
-# Turnkey platform packages
+# Upstream Bazarr+ platform packages
+
+**Inherited reference material only.** These packages install Bazarr+, not SubarrX. Do not submit or distribute them as SubarrX. See the [SubarrX release instructions](../release/README.md).
 
 Submission candidates for Bazarr+, separate from upstream Bazarr. These files do not mean the app is already listed in a platform's catalog.
 
