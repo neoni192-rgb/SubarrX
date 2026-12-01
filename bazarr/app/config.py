@@ -242,7 +242,7 @@ validators = [
     Validator('general.allowed_hosts', must_exist=True, default=[], is_type_of=list,
               cast=_allowed_hosts_from_config),
     Validator('general.base_url', must_exist=True, default='', is_type_of=str),
-    Validator('general.instance_name', must_exist=True, default='Bazarr+', is_type_of=str,
+    Validator('general.instance_name', must_exist=True, default='SubarrX', is_type_of=str,
               apply_default_on_none=True),
     Validator('general.path_mappings', must_exist=True, default=[], is_type_of=list),
     Validator('general.debug', must_exist=True, default=False, is_type_of=bool),

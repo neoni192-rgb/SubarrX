@@ -44,6 +44,7 @@ class SystemJobs(Resource):
         # with a finished one, {kind, label, ...}. Both are set by the job and
         # are the only parts of its outcome that are sent. Null until then.
         'error': NullableRaw(),
+        'warning': NullableRaw(),
         'action': NullableRaw(),
         # Stop leaves a job cancelled, so its status already says it did not
         # finish; the flag is kept for consumers that key on it.

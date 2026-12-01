@@ -823,55 +823,62 @@ describe("series subtitle score history", () => {
     },
   );
 
-  it("refreshes Scan Disk history when the job finished before its HTTP response", async () => {
-    queryClient.setQueryData([QueryKeys.Episodes, 9001], {
-      series_id: 501,
-      sonarrSeriesId: 42,
-      sonarrEpisodeId: 100,
-      arr_instance_id: 1,
-    });
-    let completed = false;
-    server.use(
-      http.get("/api/episodes/history", ({ request }) => {
-        requests.push(new URL(request.url));
-        return HttpResponse.json({
-          data: completed ? [{ action: 7, score: "100.0%" }] : [],
-          total: completed ? 1 : 0,
-        });
-      }),
-      http.patch("/api/series", () => {
-        completed = true;
-        queryClient.setQueryData(
-          [QueryKeys.System, QueryKeys.Jobs],
-          [{ job_id: 73, status: "completed" }],
-        );
-        return HttpResponse.json({ job_id: 73 }, { status: 202 });
-      }),
-    );
-    const { result } = renderHook(
-      () => {
-        const history = useEpisodesHistory(501);
-        return {
-          data: history.data,
-          isSuccess: history.isSuccess,
-          scan: useSeriesAction(),
-        };
-      },
-      { wrapper },
-    );
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
-    await act(async () => {
-      await result.current.scan.mutateAsync({
-        action: "scan-disk",
-        seriesid: 42,
+  it.each(["scan-disk", "quick-scan"] as const)(
+    "refreshes %s history when the job finished before its HTTP response",
+    async (action) => {
+      queryClient.setQueryData([QueryKeys.Episodes, 9001], {
+        series_id: 501,
+        sonarrSeriesId: 42,
+        sonarrEpisodeId: 100,
         arr_instance_id: 1,
       });
-    });
-    await waitFor(() =>
-      expect(result.current.data).toEqual([{ action: 7, score: "100.0%" }]),
-    );
-    expect(requests).toHaveLength(2);
-  });
+      let completed = false;
+      server.use(
+        http.get("/api/episodes/history", ({ request }) => {
+          requests.push(new URL(request.url));
+          return HttpResponse.json({
+            data: completed ? [{ action: 7, score: "100.0%" }] : [],
+            total: completed ? 1 : 0,
+          });
+        }),
+        http.patch("/api/series", async ({ request }) => {
+          const form = await request.formData();
+          expect(form.get("action")).toBe(action);
+          expect(form.get("seriesid")).toBe("42");
+          expect(form.get("arr_instance_id")).toBe("1");
+          completed = true;
+          queryClient.setQueryData(
+            [QueryKeys.System, QueryKeys.Jobs],
+            [{ job_id: 73, status: "completed" }],
+          );
+          return HttpResponse.json({ job_id: 73 }, { status: 202 });
+        }),
+      );
+      const { result } = renderHook(
+        () => {
+          const history = useEpisodesHistory(501);
+          return {
+            data: history.data,
+            isSuccess: history.isSuccess,
+            scan: useSeriesAction(),
+          };
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.isSuccess).toBe(true));
+      await act(async () => {
+        await result.current.scan.mutateAsync({
+          action,
+          seriesid: 42,
+          arr_instance_id: 1,
+        });
+      });
+      await waitFor(() =>
+        expect(result.current.data).toEqual([{ action: 7, score: "100.0%" }]),
+      );
+      expect(requests).toHaveLength(2);
+    },
+  );
 
   it("refreshes a batch's series once when completion is polled without Socket.IO", async () => {
     for (const [id, upstreamId] of [

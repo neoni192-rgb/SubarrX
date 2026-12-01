@@ -28,6 +28,7 @@ declare namespace System {
     progress_message: string;
     /** Why a failed job failed, set by the job. */
     error?: JobError | null;
+    warning?: JobWarning | null;
     /** What the user can do with a finished job, set by the job. */
     action?: JobAction | null;
     /** The job ended at Stop instead of finishing, which its "cancelled" status also says. Kept for consumers that keyed on the flag while a stopped job still read as completed. */
@@ -38,6 +39,15 @@ declare namespace System {
     retryable?: boolean;
     /** The failed job this one retries. */
     retry_of?: number | null;
+  }
+
+  interface JobWarning {
+    reason: string;
+    message: string;
+    total: number;
+    scanned: number;
+    skipped: number;
+    reasons: Record<string, number>;
   }
 
   interface JobError {

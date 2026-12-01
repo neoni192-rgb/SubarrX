@@ -15,7 +15,7 @@ declare namespace FormType {
   }
 
   interface OneSeriesAction {
-    action: "search-missing" | "scan-disk" | "sync";
+    action: "search-missing" | "scan-disk" | "quick-scan" | "sync";
     seriesid: number;
     arr_instance_id?: number;
   }

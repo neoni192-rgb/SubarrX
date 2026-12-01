@@ -23,7 +23,7 @@
 
 - Never commit production configuration, media names, paths, API keys, logs, backups or database contents.
 - Use GitHub-hosted CI for public PRs; do not attach a production-access self-hosted runner.
-- Dev service: isolated config and database, localhost-only port 6768, read-only synthetic media, no production credentials or Arr integrations.
+- Prefer existing local and hosted tests, ordinary temporary test data, and focused measurements of the application. No dedicated VHDX, disk-fill campaign, hard storage quota or aggregate enforcement adapter is required for PERF-007.
 - Before running inherited workflows, review permissions, schedule, release publishing, package destinations and submodule pins. Keep release publishing disabled until explicitly approved.
 - No production change without reproducible tests, reviewed diff, immutable image identity, verified backup, rollback plan and explicit deployment approval.
 - Benchmarks must separate SQL reads, durable writes, probing, directory scanning, queue delay and end-to-end runtime.
@@ -31,4 +31,4 @@
 
 ## Definition of done
 
-Tests pass on the supported database engines, no regression in subtitle detection, matched before/after benchmark and documented tradeoffs, isolated runtime verification, PR review and owner acceptance. No claimed speedup without measurement.
+Tests pass on the supported database engines, no regression in subtitle detection, measured before/after results for performance changes, proportionate runtime verification, PR review and owner acceptance. Prefer application fixes over building a separate test platform. Preserve ordinary backups and rollback for deployments. No claimed speedup without measurement.
