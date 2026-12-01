@@ -4,6 +4,7 @@ import logging
 import os
 import operator
 
+from collections import defaultdict
 from datetime import datetime
 from functools import reduce
 
@@ -232,11 +233,34 @@ def update_movies(job_id=None, wait_for_completion=False, arr_instance_id=None, 
             }
             current_movies_id_db = list(current_movies_in_db_dict.keys())
 
-            current_movies_radarr = [movie['id'] for movie in movies if movie['hasFile'] and
-                                     'movieFile' in movie and
-                                     (movie['movieFile']['size'] > MINIMUM_VIDEO_SIZE or
-                                      get_movie_file_size_from_db(movie['movieFile']['path']) > MINIMUM_VIDEO_SIZE or
-                                      (settings.general.enable_strm_support and movie['movieFile']['path'].lower().endswith('.strm')))]
+            # Resolve file eligibility once. A single Radarr instance can report
+            # two distinct movie IDs for the same file. Do not select an arbitrary
+            # owner or run expensive media parsing for an ambiguous new row.
+            current_movies_radarr = set()
+            ids_by_path = defaultdict(set)
+            for movie in movies:
+                if movie['hasFile'] and 'movieFile' in movie:
+                    file = movie['movieFile']
+                    if (file['size'] > MINIMUM_VIDEO_SIZE or
+                            get_movie_file_size_from_db(file['path']) > MINIMUM_VIDEO_SIZE or
+                            (settings.general.enable_strm_support and file['path'].lower().endswith('.strm'))):
+                        current_movies_radarr.add(movie['id'])
+                        ids_by_path[file['path']].add(movie['id'])
+
+            conflicting_ids = set()
+            for path, movie_ids in ids_by_path.items():
+                if len(movie_ids) <= 1:
+                    continue
+                # Preserve an existing matching row, including its subtitle state.
+                # If no owner is known, defer all contenders until Radarr resolves
+                # the ambiguity. Never transfer ownership based on response order.
+                skipped_ids = {movie_id for movie_id in movie_ids
+                               if current_movies_in_db_dict.get(movie_id, {}).get('path') != path}
+                conflicting_ids.update(skipped_ids)
+                logging.warning(
+                    'BAZARR Radarr instance %s reports one movie path for IDs %s; '
+                    'deferring conflicting IDs %s until the source is corrected',
+                    instance_id, sorted(movie_ids), sorted(skipped_ids))
 
             # Remove movies from DB that either no longer exist in Radarr or exist and Radarr says do not have a movie file
             movies_to_delete = list(set(current_movies_id_db) - set(current_movies_radarr))
@@ -275,9 +299,7 @@ def update_movies(job_id=None, wait_for_completion=False, arr_instance_id=None, 
                                 skipped_count += 1
                                 continue
 
-                        if (movie['movieFile']['size'] > MINIMUM_VIDEO_SIZE or
-                                get_movie_file_size_from_db(movie['movieFile']['path']) > MINIMUM_VIDEO_SIZE or
-                                (settings.general.enable_strm_support and movie['movieFile']['path'].lower().endswith('.strm'))):
+                        if movie['id'] in current_movies_radarr and movie['id'] not in conflicting_ids:
                             # Add/update movies from Radarr that have a movie file to current movies list
                             trace(f"{i}: (Processing) {movie['title']}")
                             if movie['id'] in current_movies_in_db_dict:
@@ -408,6 +430,21 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False,
         if not movie_data:
             return
         else:
+            if action == 'updated' and instance_id is not None:
+                file = movie_data.get('movieFile') or {}
+                path = file.get('path')
+                if path:
+                    conflict = database.execute(
+                        select(TableMovies.radarrId).where(
+                            TableMovies.arr_instance_id == instance_id,
+                            TableMovies.path == path,
+                            TableMovies.radarrId != movie_id)).first()
+                    if conflict is not None:
+                        logging.warning(
+                            'BAZARR deferring Radarr movie %s in instance %s: '
+                            'its path already belongs to movie %s',
+                            movie_id, instance_id, conflict.radarrId)
+                        return
             if action == 'updated' and existing_movie:
                 movie = movieParser(movie_data, action='update', tags_dict=tagsDict, language_profiles=language_profiles,
                                     movie_default_profile=movie_default_profile, audio_profiles=audio_profiles,
@@ -454,6 +491,7 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False,
         except IntegrityError as e:
             logging.error(f"BAZARR cannot update movie {path_mappings.path_replace_movie(movie['path'])} because "  # noqa: G004
                           f"of {e}")
+            return
         else:
             store_subtitles_movie(movie['path'], path_mappings.path_replace_instance(movie['path'], arr_instance_id, 'movie'), arr_instance_id=arr_instance_id)
             event_stream(type='movie', action='update', payload=int(movie_id))
@@ -471,6 +509,7 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False,
         except IntegrityError as e:
             logging.error(f"BAZARR cannot insert movie {path_mappings.path_replace_movie(movie['path'])} because "  # noqa: G004
                           f"of {e}")
+            return
         else:
             store_subtitles_movie(movie['path'], path_mappings.path_replace_instance(movie['path'], arr_instance_id, 'movie'), arr_instance_id=arr_instance_id)
             event_stream(type='movie', action='update', payload=int(movie_id))
