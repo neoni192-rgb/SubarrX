@@ -136,3 +136,21 @@ def test_bad_request(args):
 
 def test_v3_metadata_accepted():
     assert load({"$meta": {"schema_version": "3.0.3"}, **pair()}).resolve(42, 2, 1).status == "CANDIDATE"
+
+
+
+def test_season_identity_links_without_episode_mapping():
+    index = load(pair({}, {}))
+    assert index.season_ids(42, 2, "mal") == (456,)
+    assert index.season_ids(42, 2, "anilist") == (123,)
+    assert index.resolve(42, 2, 1).status == "NOT_FOUND"
+    assert index.season_ids(42, 0, "mal") == ()
+    assert index.season_ids(42, 3, "mal") == ()
+    with pytest.raises(ValueError):
+        index.season_ids(42, 2, "unknown")
+
+
+def test_season_ids_preserve_all_parts():
+    data = pair()
+    data["tvdb_show:42:s2"]["mal:457"] = {}
+    assert load(data).season_ids(42, 2, "mal") == (456, 457)

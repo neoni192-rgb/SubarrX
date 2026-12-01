@@ -278,6 +278,23 @@ class AnimeEpisodeIndex:
                    MappingProxyType({key: tuple(value) for key, value in default_placements.items()}),
                    catalogue_parts, unknown_catalogue)
 
+    def season_ids(self, series: int, season: int, provider: str) -> tuple[int, ...]:
+        """Catalogue identity hints from regular stated or default season placements."""
+        _integer(series)
+        _integer(season, low=0, high=MAX_NUMBER)
+        if provider not in ("mal", "anilist"):
+            raise ValueError("Unsupported catalogue")
+        if season == 0:
+            return ()
+        key = (series, season)
+        placements = self._placements.get(key, ()) + self._default_placements.get(key, ())
+        ids = set()
+        for aid in {p.anidb_id for p in placements if p.kind == "regular"}:
+            for part in self._catalogue_parts.get(aid, ()):
+                if part.kind == "regular":
+                    ids.update(part.mal_ids if provider == "mal" else (part.anilist_id,))
+        return tuple(sorted(ids))
+
     def resolve(self, tvdb_series_id: int, season: int, episode: int, *,
                 tvdb_episode_id: int | None = None) -> EpisodeResolution:
         """Resolve only an official TVDB episode, never absolute numbering."""

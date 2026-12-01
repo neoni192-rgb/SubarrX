@@ -83,6 +83,7 @@ def _target_start(value, start, end):
 class AniBridgeEpisodeIndex:
     dataset_sha256: str
     _rules: Mapping[tuple[int, int, str], tuple[_Rule, ...]]
+    _identities: Mapping[tuple[int, int, str], tuple[int, ...]]
 
     @classmethod
     def from_bytes(cls, raw: bytes, expected_sha256: str):
@@ -111,6 +112,7 @@ class AniBridgeEpisodeIndex:
                                     or not re.fullmatch(r"3(?:\.[0-9]+){0,2}", version)):
             raise ValueError("Unsupported AniBridge schema version")
         rules = defaultdict(list)
+        identities = defaultdict(set)
         for source, targets in data.items():
             if not source.startswith("tvdb_show:"):
                 continue
@@ -126,13 +128,25 @@ class AniBridgeEpisodeIndex:
                 if tm is None or not isinstance(ranges, dict):
                     raise ValueError("Invalid AniBridge catalogue target")
                 catalogue_id = _integer(int(tm[2]), high=MAX_ID)
+                identities[(series, season, tm[1])].add(catalogue_id)
                 for source_range, target_range in ranges.items():
                     start, end = _range(source_range)
                     mapped = _target_start(target_range, start, end)
                     rules[(series, season, tm[1])].append(
                         _Rule(catalogue_id, start, end, mapped))
         return cls(expected_sha256, MappingProxyType(
-            {key: tuple(value) for key, value in rules.items()}))
+            {key: tuple(value) for key, value in rules.items()}),
+            MappingProxyType({key: tuple(sorted(value)) for key, value in identities.items()}))
+
+    def season_ids(self, series: int, season: int, provider: str) -> tuple[int, ...]:
+        """Direct catalogue identity hints, including links without episode ranges."""
+        _integer(series)
+        _integer(season, low=0, high=MAX_NUMBER)
+        if provider not in ("mal", "anilist"):
+            raise ValueError("Unsupported catalogue")
+        if season == 0:
+            return ()
+        return self._identities.get((series, season, provider), ())
 
     def _lookup(self, series, season, episode, provider):
         hits = []

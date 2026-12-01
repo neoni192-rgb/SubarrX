@@ -119,3 +119,27 @@ def resolve_season(local: LocalSeason, entries: tuple[MalSeason, ...]) -> Season
     if len(matches) == 1:
         return SeasonMatch("CANDIDATE", "title_year_count_and_order", matches[0])
     return SeasonMatch("NOT_FOUND", "no_complete_matching_season")
+
+
+
+@dataclass(frozen=True, slots=True)
+class SeasonIdentityHints:
+    mal_ids: tuple[int, ...]
+    anilist_ids: tuple[int, ...]
+    source: str
+
+
+def discover_season_ids(series, season, bridge, animap) -> SeasonIdentityHints:
+    """TVDB-first discovery; do not resolve any episode or search by title.
+
+    Prefer direct season identity links. Use the existing animap index only
+    when the direct source has no identity links. IDs are metadata lookup hints.
+    """
+    for source, index in (("anibridge", bridge), ("animap", animap)):
+        if index is None:
+            continue
+        mal = index.season_ids(series, season, "mal")
+        al = index.season_ids(series, season, "anilist")
+        if mal or al:
+            return SeasonIdentityHints(mal, al, source)
+    return SeasonIdentityHints((), (), "none")

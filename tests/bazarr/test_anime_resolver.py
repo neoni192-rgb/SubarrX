@@ -468,3 +468,19 @@ def test_coordinate_keeps_mal_evidence_without_resolving_anilist_conflict():
     assert coordinate(idx, bridge, official, replace(evidence, complete=False)).mal_status == "UNSUPPORTED"
     wrong_mal = coordination_bridge(al_id=al_id, al_number=3, mal_number=2, mal_id=999)
     assert coordinate(idx, wrong_mal, official, evidence).mal_status == "NOT_CHECKED"
+
+
+
+def test_tvdb_first_season_identity_discovery():
+    from anime.season import discover_season_ids
+    idx = default_catalogue_index()
+    bridge = coordination_bridge()
+    assert idx.season_ids(42, 2, "mal") == (456,)
+    assert idx.season_ids(42, 0, "mal") == ()
+    assert idx.season_ids(42, 3, "mal") == ()
+    assert discover_season_ids(42, 2, bridge, idx).source == "anibridge"
+    fallback = discover_season_ids(42, 2, None, idx)
+    assert fallback.source == "animap"
+    assert fallback.mal_ids == (456,)
+    assert discover_season_ids(42, 3, bridge, idx).source == "none"
+    assert idx.resolve_catalogue(42, 2, 14).status == "AMBIGUOUS"
