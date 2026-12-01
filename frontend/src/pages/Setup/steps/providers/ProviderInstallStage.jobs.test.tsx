@@ -181,6 +181,6 @@ describe("ProviderInstallStage with standard jobs", () => {
     report([[31, "completed"]]);
     await waitFor(() => expect(restart).toHaveBeenCalledTimes(1));
     expect(onInstalledNeedsRestart).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText("Restarting Bazarr+")).toBeInTheDocument();
+    expect(await screen.findByText("Restarting SubarrX")).toBeInTheDocument();
   });
 });

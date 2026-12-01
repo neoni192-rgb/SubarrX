@@ -352,4 +352,22 @@ describe("System Status", () => {
       expect(screen.queryByText("Build")).toBeNull();
     });
   });
+
+  it("links to SubarrX support and identifies upstream guides separately", async () => {
+    statusWith({});
+    customRender(<SystemStatusView />);
+
+    expect(
+      await screen.findByRole("link", { name: "SubarrX on GitHub" }),
+    ).toHaveAttribute("href", "https://github.com/neoni192-rgb/SubarrX");
+    expect(
+      screen.getByRole("link", { name: "SubarrX documentation" }),
+    ).toHaveAttribute("href", "https://github.com/neoni192-rgb/SubarrX#readme");
+    expect(
+      screen.getByRole("link", { name: "SubarrX issues" }),
+    ).toHaveAttribute("href", "https://github.com/neoni192-rgb/SubarrX/issues");
+    expect(
+      screen.getByRole("link", { name: "Upstream Bazarr+ guides" }),
+    ).toHaveAttribute("href", "https://lavx.github.io/bazarr/guides/");
+  });
 });

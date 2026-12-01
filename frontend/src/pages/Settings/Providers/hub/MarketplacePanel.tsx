@@ -52,7 +52,7 @@ function cardKey(sourceId: string | undefined, providerId: string) {
   return `${sourceId ?? ""}\u0000${providerId}`;
 }
 
-// The source is the one Bazarr+ bound the install to, never the manifest's own
+// The source is the one SubarrX bound the install to, never the manifest's own
 // label, so an install whose source is unknown or gone says so.
 function catalogEntryFromInstallation(
   provider: ProviderHubInstallation,

@@ -84,7 +84,7 @@ describe("OnboardingWizardView", () => {
     customRender(<OnboardingWizardView />);
 
     expect(
-      screen.getByRole("heading", { name: /welcome to bazarr/i }),
+      screen.getByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /get started/i }),
@@ -104,7 +104,7 @@ describe("OnboardingWizardView", () => {
     });
     // Welcome hands straight over to the one question the rest follows from.
     expect(
-      await screen.findByRole("heading", { name: /what do you want bazarr/i }),
+      await screen.findByRole("heading", { name: /what do you want subarrx/i }),
     ).toBeInTheDocument();
   });
 
@@ -191,7 +191,7 @@ describe("OnboardingWizardView", () => {
     customRender(<OnboardingWizardView />);
 
     await user.click(screen.getByRole("button", { name: /get started/i }));
-    await screen.findByRole("heading", { name: /what do you want bazarr/i });
+    await screen.findByRole("heading", { name: /what do you want subarrx/i });
 
     expect(
       screen.queryByRole("button", { name: /do this later/i }),
@@ -245,7 +245,7 @@ describe("OnboardingWizardView", () => {
 
     expect(mutate).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("heading", { name: /welcome to bazarr/i }),
+      screen.getByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
   });
 
@@ -317,7 +317,7 @@ describe("OnboardingWizardView", () => {
     customRender(<OnboardingWizardView />);
 
     expect(
-      await screen.findByRole("heading", { name: /welcome to bazarr/i }),
+      await screen.findByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
     expect(localStorage.getItem("bazarr.onboarding.step")).toBeNull();
   });
@@ -342,7 +342,7 @@ describe("OnboardingWizardView", () => {
     expect(await screen.findByText(/could not save that/i)).toBeInTheDocument();
     expect(navigate).not.toHaveBeenCalledWith("/");
     expect(
-      screen.getByRole("heading", { name: /welcome to bazarr/i }),
+      screen.getByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
   });
 
@@ -487,7 +487,7 @@ describe("OnboardingWizardView", () => {
     await user.type(screen.getByLabelText(/address/i), "10.0.0.5");
 
     await user.click(screen.getByRole("button", { name: /^back$/i }));
-    await screen.findByRole("heading", { name: /what do you want bazarr/i });
+    await screen.findByRole("heading", { name: /what do you want subarrx/i });
     await user.click(screen.getByRole("button", { name: /^continue$/i }));
 
     await screen.findByRole("heading", { name: /^sonarr$/i });

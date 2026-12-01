@@ -541,7 +541,7 @@ describe("ArrStep", () => {
   // A rerun of setup lands here with the row a previous pass saved. When that
   // row, or the kind's master switch, had since been turned off, Continue
   // walked straight past it: the panel presented it as the connection, Finish
-  // counted it, and Bazarr+ never synced it.
+  // counted it, and SubarrX never synced it.
   describe("an existing row that is switched off", () => {
     const row = {
       id: 4,

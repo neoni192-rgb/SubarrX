@@ -269,7 +269,7 @@ const OnboardingWizardBody: FunctionComponent = () => {
         },
         onError: () =>
           setLeaveError(
-            "Bazarr+ could not save that. You are still in setup, so nothing is lost. Check that Bazarr+ is reachable and try again.",
+            "SubarrX could not save that. You are still in setup, so nothing is lost. Check that SubarrX is reachable and try again.",
           ),
       },
     );
@@ -280,7 +280,7 @@ const OnboardingWizardBody: FunctionComponent = () => {
       <div className={styles.shell}>
         <header className={styles.header}>
           <div className={styles.brand}>
-            <span className={styles.brandTitle}>Bazarr+ Setup</span>
+            <span className={styles.brandTitle}>SubarrX Setup</span>
             <Text className={styles.progress}>
               {PHASE_LABELS[current.phase]}
               {showCount ? ` · ${counter}` : ""}
@@ -293,7 +293,7 @@ const OnboardingWizardBody: FunctionComponent = () => {
               // Leaving ends the wizard, which takes the step with it, so it
               // waits for a step that is in the middle of work it has to
               // finish. An install left this way kept going into nothing and
-              // restarted Bazarr+ at a reader who was already somewhere else.
+              // restarted SubarrX at a reader who was already somewhere else.
               disabled={stepBusy}
               onClick={() => {
                 setLeaveError(null);
@@ -403,7 +403,7 @@ const OnboardingWizardBody: FunctionComponent = () => {
             // No Back while the step is finishing work either. Back moves the
             // cursor itself, which unmounts the step before any history guard
             // can see it, and an install that loses its screen still restarts
-            // Bazarr+ at a reader who is no longer there.
+            // SubarrX at a reader who is no longer there.
             onBack={index > 0 && !stepBusy ? back : undefined}
             draftId={current.draftId}
             stepKey={current.key}

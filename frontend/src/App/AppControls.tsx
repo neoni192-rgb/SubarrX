@@ -55,7 +55,7 @@ export default function AppControls({
       </Tooltip>
       <Menu.Dropdown>
         <Menu.Label>
-          Bazarr+{" "}
+          SubarrX{" "}
           {status?.bazarr_version && status.bazarr_version !== "unknown"
             ? status.bazarr_version
             : ""}

@@ -48,7 +48,7 @@ export const WhatsNewView: FunctionComponent<WhatsNewViewProps> = ({
   return (
     <Stack gap="md">
       <Text size="xs" c="var(--bz-text-tertiary)">
-        What&apos;s new in Bazarr+ {version}
+        Upstream Bazarr+ release notes ({version})
       </Text>
 
       <Center mih={120}>

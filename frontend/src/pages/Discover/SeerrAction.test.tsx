@@ -242,7 +242,7 @@ describe("SeerrAction", () => {
       screen.getByRole("button", { name: "Request seasons" }),
     );
     expect(screen.getByText("Already in Seerr")).toBeInTheDocument();
-    expect(screen.getByText("In your Bazarr+ library")).toBeInTheDocument();
+    expect(screen.getByText("In your SubarrX library")).toBeInTheDocument();
     expect(screen.getByText("Available to request")).toBeInTheDocument();
     expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(
       0,

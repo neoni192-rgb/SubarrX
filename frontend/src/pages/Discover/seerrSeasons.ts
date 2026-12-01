@@ -13,7 +13,7 @@ export interface SeerrSeasonEntry {
 export interface SeerrSeasonGroups {
   /** Seasons Seerr already has requested or available: read-only in the UI. */
   inSeerr: SeerrSeasonEntry[];
-  /** Seasons Bazarr+ already owns a copy of, and Seerr does not yet have. */
+  /** Seasons SubarrX already owns a copy of, and Seerr does not yet have. */
   owned: SeerrSeasonEntry[];
   /** Seasons open to request: neither in Seerr nor owned locally. */
   open: SeerrSeasonEntry[];

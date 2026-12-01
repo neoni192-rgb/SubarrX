@@ -29,7 +29,7 @@ export function mediaServerStepKey(draftId: string): string {
  * their own; index.test.tsx fails if one does.
  *
  * `paths` filters the rail by the answer to the intent step. Nothing here is
- * required, because Bazarr+ runs with no arr instance at all: Discover is the
+ * required, because SubarrX runs with no arr instance at all: Discover is the
  * homepage and works against an empty library.
  */
 export const ONBOARDING_STEPS: WizardStepDef[] = [
@@ -80,7 +80,7 @@ export const ONBOARDING_STEPS: WizardStepDef[] = [
   {
     // On both paths. A Jellyfin user with no Sonarr was never shown this step
     // at all, though connecting a media server has nothing to do with running
-    // an arr: it is what makes Bazarr+ refresh the server after a download.
+    // an arr: it is what makes SubarrX refresh the server after a download.
     key: MEDIA_SERVER_PICKER_KEY,
     label: "Media servers",
     phase: "connect",
@@ -103,7 +103,7 @@ export const ONBOARDING_STEPS: WizardStepDef[] = [
     label: "Languages",
     phase: "subtitles",
     requiredReason:
-      "Bazarr+ cannot fetch a subtitle without knowing what language you want it in.",
+      "SubarrX cannot fetch a subtitle without knowing what language you want it in.",
     Component: LanguagesStep,
   },
   {

@@ -118,13 +118,11 @@ describe("Settings > Providers (Provider Hub)", () => {
     customRender(<SettingsProvidersView />);
 
     await waitFor(() => {
-      expect(
-        screen.getByText(/Restart Bazarr\+ to apply/i),
-      ).toBeInTheDocument();
+      expect(screen.getByText(/Restart SubarrX to apply/i)).toBeInTheDocument();
     });
 
     await userEvent.click(
-      screen.getByRole("button", { name: /Restart Bazarr now/i }),
+      screen.getByRole("button", { name: /Restart SubarrX now/i }),
     );
 
     await waitFor(() => expect(restartRequest).toHaveBeenCalledTimes(1));
@@ -669,7 +667,7 @@ describe("Settings > Providers (Provider Hub)", () => {
     });
   });
 
-  it("names an installed card's source from Bazarr+'s records, not its manifest", async () => {
+  it("names an installed card's source from SubarrX's records, not its manifest", async () => {
     server.use(
       http.get("/api/provider-hub/catalog", () =>
         HttpResponse.json({ sources: [], entries: [] }),
