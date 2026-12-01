@@ -220,7 +220,27 @@ class HubProxyProvider(Provider):
             "language": language_to_payload(subtitle.language),
             "config": self.config,
         }
-        result = self._gated_request("download", request, timeout)
+        try:
+            result = self._gated_request("download", request, timeout)
+        except WorkerError as error:
+            # Candidate rejection is a download result, not a provider outage.
+            # Older AnimeSubInfo bundles report an empty archive as ValueError
+            # instead of the explicit candidate-rejection semantic class.
+            # Keep this compatibility case exact; other provider/transport
+            # errors must retain the existing failure and backoff behavior.
+            if error.code == "provider" and (
+                error.remote_class_name == "SubtitleCandidateRejected"
+                or (
+                    self.provider_name == "animesubinfo"
+                    and error.remote_class_name == "ValueError"
+                    and str(error) == "animesubinfo archive contains no supported subtitle files"
+                )
+            ):
+                from subliminal_patch.exceptions import SubtitleCandidateRejected
+                raise SubtitleCandidateRejected(
+                    "No usable subtitle member; provider=" + self.provider_name
+                ) from error
+            raise
         _consume_runtime_events(
             self.provider_name,
             result,

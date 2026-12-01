@@ -806,3 +806,94 @@ def test_sync_episodes_delete_is_scoped_to_instance(schema_session, monkeypatch)
     survives = schema_session.execute(
         select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrEpisodeId == 100)).first()
     assert survives is not None
+
+
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_radarr_bulk_duplicate_path_preserves_owner_or_defers_all(
+    schema_session, monkeypatch, caplog, existing, reverse,
+):
+    import radarr.sync.movies as mv_mod
+
+    owner = _seed_default(schema_session, "radarr")
+    if existing:
+        schema_session.execute(insert(TableMovies).values(
+            arr_instance_id=owner, radarrId=10, path="/shared.mkv", title="Original",
+            tmdbId="t10", subtitles="['pl']", movie_file_id=100))
+    parsed = []
+    indexed = []
+    movies = [
+        {"id": 10, "hasFile": True, "monitored": True, "title": "Original",
+         "movieFile": {"size": 999999, "path": "/shared.mkv"}},
+        {"id": 20, "hasFile": True, "monitored": True, "title": "Conflicting",
+         "movieFile": {"size": 999999, "path": "/shared.mkv"}},
+        {"id": 30, "hasFile": True, "monitored": True, "title": "Independent",
+         "movieFile": {"size": 999999, "path": "/independent.mkv"}},
+    ]
+    if reverse:
+        movies.reverse()
+
+    def parse(movie, **kwargs):
+        parsed.append(movie["id"])
+        return {"radarrId": movie["id"], "title": movie["title"],
+                "tmdbId": f't{movie["id"]}', "path": movie["movieFile"]["path"]}
+
+    monkeypatch.setattr(mv_mod, "database", schema_session)
+    monkeypatch.setattr(mv_mod, "event_stream", _noop)
+    monkeypatch.setattr(mv_mod, "store_subtitles_movie", lambda *a, **k: indexed.append(a[0]))
+    monkeypatch.setattr(mv_mod, "check_radarr_rootfolder", _noop)
+    monkeypatch.setattr(mv_mod, "jobs_queue", _DummyJobs())
+    monkeypatch.setattr(mv_mod, "get_profile_list", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_tags", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_language_profiles", lambda: [])
+    monkeypatch.setattr(mv_mod, "get_movies_from_radarr_api", lambda **k: movies)
+    monkeypatch.setattr(mv_mod, "movieParser", parse)
+
+    mv_mod.update_movies(job_id="job-1", arr_instance_id=owner, arr_client=object())
+    rows = schema_session.execute(
+        select(TableMovies.radarrId, TableMovies.subtitles)
+        .where(TableMovies.arr_instance_id == owner)
+        .order_by(TableMovies.radarrId)).all()
+    assert [r.radarrId for r in rows] == ([10, 30] if existing else [30])
+    assert sorted(parsed) == ([10, 30] if existing else [30])
+    assert indexed == ["/independent.mkv"]
+    if existing:
+        assert rows[0].subtitles == "['pl']"
+    assert "deferring conflicting IDs" in caplog.text
+    assert "cannot insert movie" not in caplog.text
+
+
+@pytest.mark.parametrize("same_owner", [True, False])
+def test_radarr_single_path_conflict_is_owner_scoped(schema_session, monkeypatch, same_owner):
+    import radarr.sync.movies as mv_mod
+
+    owner = _seed_default(schema_session, "radarr")
+    other = owner if same_owner else owner + 100
+    schema_session.execute(insert(TableMovies).values(
+        arr_instance_id=other, radarrId=10, path="/shared.mkv",
+        title="Original", tmdbId="t10", subtitles="['pl']"))
+    parsed = []
+    events = []
+
+    def parse(*a, **k):
+        parsed.append(True)
+        return {"radarrId": 20, "title": "New", "path": "/shared.mkv", "tmdbId": "t20"}
+
+    monkeypatch.setattr(mv_mod, "database", schema_session)
+    monkeypatch.setattr(mv_mod, "event_stream", lambda **k: events.append(k))
+    monkeypatch.setattr(mv_mod, "store_subtitles_movie", _noop)
+    monkeypatch.setattr(mv_mod, "get_profile_list", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_tags", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_language_profiles", lambda: [])
+    monkeypatch.setattr(mv_mod, "get_movies_from_radarr_api",
+                        lambda **k: {"id": 20, "movieFile": {"path": "/shared.mkv"}})
+    monkeypatch.setattr(mv_mod, "movieParser", parse)
+
+    mv_mod.update_one_movie(20, action="updated", defer_search=True,
+                            arr_instance_id=owner, arr_client=object())
+    rows = schema_session.execute(select(TableMovies.radarrId, TableMovies.subtitles)
+                                  .order_by(TableMovies.radarrId)).all()
+    assert [r.radarrId for r in rows] == ([10] if same_owner else [10, 20])
+    assert rows[0].subtitles == "['pl']"
+    assert bool(parsed) is not same_owner
+    assert bool(events) is not same_owner

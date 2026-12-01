@@ -583,10 +583,14 @@ def list_missing_subtitles(no=None, epno=None, arr_instance_id=None, *, session=
 
                 missing_subtitles_text = str(missing_subtitles_output_list)
 
+        # Compare in SQL, not against a stale Python snapshot. Avoid rewriting
+        # an unchanged wanted state, including correct NULL-to-value handling.
+        # The selected local ID identifies exactly one row across Arr instances.
         db.execute(
             scoped(update(TableEpisodes)
                    .values(missing_subtitles=missing_subtitles_text)
-                   .where(TableEpisodes.sonarrEpisodeId == episode_subtitles.sonarrEpisodeId),
+                   .where(TableEpisodes.id == episode_subtitles.id)
+                   .where(TableEpisodes.missing_subtitles.is_distinct_from(missing_subtitles_text)),
                    TableEpisodes.arr_instance_id, arr_instance_id))
 
         # Every way a subtitle can arrive ends here, which is what makes this

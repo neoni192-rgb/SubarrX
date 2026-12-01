@@ -12,7 +12,7 @@ from collections import deque
 from typing import Union
 from threading import Thread, Lock, RLock
 
-from app import activity
+from app import activity, task_profile
 from app.event_handler import event_stream
 from app.config import settings
 from secret_store.scrub import scrub_text, scrub_value
@@ -943,6 +943,7 @@ class JobsQueue:
         if not job:
             sleep(0.1)
             return False
+        profile_started = time.monotonic() if job.scheduler_run_id else None
         try:
             job.status = 'running'
             job.last_run_time = datetime.now(timezone.utc)
@@ -1011,6 +1012,8 @@ class JobsQueue:
             self.jobs_completed_queue.append(job)
             return True
         finally:
+            if profile_started is not None:
+                task_profile.queue_finished(job, profile_started)
             try:
                 # Discard any buffered progress for this job so the completion
                 # event is always the last thing the client sees for it.
