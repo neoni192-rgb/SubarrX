@@ -1,6 +1,6 @@
 # SubarrX / ANSI2 integration - design gate
 
-Status: PROPOSED, refreshed against RC6 on 2026-12-01. Documentation only; no runtime enablement or deployment.
+Status: FIRST IMPLEMENTATION, refreshed against RC6 on 2026-12-01. Offline resolver only; no runtime enablement or deployment.
 
 ## Reviewed baselines
 
@@ -30,7 +30,7 @@ Local provider regression on the exact PR #4 checkout: 381 tests run, 377 passed
 
 ## Decision
 
-Keep ANSI2 in its own repository and preserve isolated workers. Prefer a separate SubarrX-owned catalog source over embedding scraper code or replacing LavX's official source. Use existing video fields and cache infrastructure first. A shared strict anime resolver may later live in SubarrX, but legacy refiners must remain compatible and their hints cannot be silently promoted into verified identities.
+Keep ANSI2 in its own repository and preserve isolated workers. Prefer a separate SubarrX-owned catalog source over embedding scraper code or replacing LavX's official source. Use existing video fields and cache infrastructure first. The shared strict anime resolver lives in SubarrX, independent of subtitle providers. Legacy refiners remain compatible and their hints cannot be silently promoted into verified identities.
 
 Pipeline: Sonarr official series/episode identity -> strict animap placement -> candidate ANSI2 anime page -> explicit external catalog identity and entry-part alignment -> ANSI2 detail/episode and parent checks -> candidate with immutable identity binding -> revalidation before selected file download.
 
@@ -44,4 +44,17 @@ A matching AniList ID does not imply the same AniDB episode number: animap entri
 - I04 (SubarrX): validate the pinned package with the existing local worker test path. Test normal Polish, multiple versions/groups, missing/ambiguous episodes, source outage, revalidation and warm/cold scan cost using existing local tests and read-only production library observations. Do not construct additional test infrastructure or write to the production media library during validation.
 - I05: only after evidence and owner acceptance, enable controlled runtime integration with rollback to previous provider/config/image.
 
-No production changes in this PR. No change to official catalog trust, existing provider activation, scheduler, protocol, database or dependencies. No claim of an end-to-end implementation or completed testing.
+No production changes in this PR. The initial resolver is a pure, provider-independent module; no change to official catalog trust, existing provider activation, scheduler, protocol, database or dependencies. No claim of an end-to-end implementation or completed testing.
+
+## First implementation: indexed official episode placements
+
+- `bazarr/anime/resolver.py` reads an explicitly SHA256-pinned animap v2 byte snapshot, checks the supported shape and placement fields, and indexes compact runs by TVDB series and season. It does not expand ranges into a row per episode. It can be reused for all lookups against that snapshot.
+- Reference schema: https://github.com/cplieger/animap/blob/v2026.11.16/docs/schema.md . The reviewed release asset is v2026.11.16, SHA256 ae5e38e83c5b8261c239093c3223ed2d366967c56e5d3c48947d6a1285591447. The downloaded bytes match GitHub's published digest; Sigstore signature validation is not yet performed. No dataset is bundled or redistributed.
+- Only one stated regular AniDB placement can produce MAPPED. A default is a season hint, not an episode assertion, and conservatively blocks automatic placement throughout that TVDB season. Multiple competing placements, multiple run targets, specials and conflicting optional TVDB episode IDs are not resolved. NOT_FOUND only means no stated placement in this snapshot.
+- MAPPED means a unique placement in the supplied dataset, not verified ANSI catalogue identity or download authorization. The current module does not resolve AniList parts or MAL, fetch or refresh metadata, persist a cache, modify Sonarr refiners or pass new fields to provider workers. Those are subsequent integration steps.
+
+### Read-only library coverage, 2026-12-01
+
+Against the SHA-pinned v2026.11.16 release: 33/33 focused resolver tests passed. The index loaded all 16,326 anime rows, yielding 14,094 stated target runs across 5,913 series/season keys and 4,395 default-season keys. A read-only join of Sonarr anime rows by local series and owner identity produced 8,128 episodes across 365 distinct TVDB series: 4,429 MAPPED, 3,575 ambiguous default placements, 4 ambiguous multiple placements, 40 NOT_FOUND and 80 unsupported special-season episodes. 213 series have at least one mapped episode; 148 have all their current episodes mapped. The local warm-index lookup loop took 0.0398 seconds; this is not end-to-end search performance. No provider search or download, production write, or runtime activation was performed.
+
+The principal unresolved coverage gap is default-only season evidence. Do not treat default placement as a stated episode mapping. Additional independently corroborated episode-level identity is required before extending coverage.
