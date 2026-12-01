@@ -36,13 +36,13 @@ function requiredConfigKeys(manifest: ProviderHubManifest): string[] {
  *    Whisper endpoint, or credentials that are not named like credentials
  *    (BetaSeries calls its API key a token, and does not mark it secret).
  * 3. No helper service. A provider that declares FlareSolverr or an anti-captcha
- *    solver reaches out to something that runs outside Bazarr+.
+ *    solver reaches out to something that runs outside SubarrX.
  *
  * A manifest says a provider CAN use a helper, never whether it MUST, and the
  * catalog documents at least one provider (Prijevodi-Online) as needing one to
  * work at all. So condition 3 reads the capability, which keeps the set on the
  * safe side of what the button claims: everything in it works with nothing
- * running but Bazarr+.
+ * running but SubarrX.
  *
  * The cost of that is over-exclusion. OpenSubtitles.org and the other
  * ai-cloudscraper providers document their helper as a fallback and would work

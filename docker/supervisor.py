@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Bazarr+ Process Supervisor
+SubarrX Process Supervisor
 
 Single entrypoint that runs two independent services:
   1. Frontend server (Python aiohttp): serves static files instantly, proxies
@@ -762,15 +762,15 @@ def _host_refusal_html(host: str, base: str, also: str | None = None) -> str:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bazarr+ does not recognize this address</title>
+<title>SubarrX does not recognize this address</title>
 <style>
 body {{ font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }}
 code {{ background: #f0f0f0; padding: 0 0.2rem; }}
 </style>
 </head>
 <body>
-<h1>Bazarr+ does not recognize this address</h1>
-<p>While no login is configured, Bazarr+ only answers requests for hostnames it
+<h1>SubarrX does not recognize this address</h1>
+<p>While no login is configured, SubarrX only answers requests for hostnames it
 recognizes. This one arrived for <code>{named}</code>.</p>
 <p>{instruction}</p>
 <form method="post" action="{action}">
@@ -795,7 +795,7 @@ def _host_refusal_response(request: web.Request, host: str, base: str,
         body = {
             "code": host_policy.REFUSED_REASON,
             "host": host,
-            "message": "Bazarr+ does not answer requests for hostnames it does not recognize while no "
+            "message": "SubarrX does not answer requests for hostnames it does not recognize while no "
                        "login is configured. Allow the hostname under Settings > General > Allowed Hosts, "
                        f"or set {host_policy.ALLOWED_HOSTS_ENV}, or use the approval code on the "
                        "refused-host page.",
@@ -3430,7 +3430,7 @@ _LOGO_DATA_URI_CACHE: "str | None" = None
 
 
 def _get_logo_data_uri() -> str:
-    """Return the Bazarr+ logo as a base64 data URI, cached after first read.
+    """Return the application logo as a base64 data URI, cached after first read.
 
     Embedded inline so the startup screen renders without depending on any
     static-asset route or revealing the SPA bundle while the backend boots.
@@ -3478,7 +3478,7 @@ def _get_startup_html(status: dict, base_url: str = "/") -> str:
         '<head>\n'
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        '<title>Bazarr+ is starting up</title>\n'
+        '<title>SubarrX is starting up</title>\n'
         '<style>\n'
         ':root {\n'
         '  --bg: #121125;\n'
@@ -3525,8 +3525,8 @@ def _get_startup_html(status: dict, base_url: str = "/") -> str:
         '</head>\n'
         '<body>\n'
         '<main>\n'
-        f'<img class="logo" alt="Bazarr+"{logo_attr}>\n'
-        '<h1 class="title">Bazarr+ is starting up</h1>\n'
+        f'<img class="logo" alt="SubarrX"{logo_attr}>\n'
+        '<h1 class="title">SubarrX is starting up</h1>\n'
         '<div class="stages" id="bz-stages"></div>\n'
         '<div class="loader" id="bz-loader"></div>\n'
         '</main>\n'

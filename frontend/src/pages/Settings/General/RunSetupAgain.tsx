@@ -34,7 +34,7 @@ const RunSetupAgain: FunctionComponent = () => {
         },
         onError: () =>
           setError(
-            "Bazarr+ could not reopen setup. Nothing has changed. Check that Bazarr+ is reachable and try again.",
+            "SubarrX could not reopen setup. Nothing has changed. Check that SubarrX is reachable and try again.",
           ),
       },
     );

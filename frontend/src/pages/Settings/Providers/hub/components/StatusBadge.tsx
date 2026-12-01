@@ -67,7 +67,7 @@ export const ProviderStatusBadge: FunctionComponent<{
           label="Removal staged"
           icon={meta.icon}
           variant="dot"
-          tooltip="Restart Bazarr+ to remove this plugin"
+          tooltip="Restart SubarrX to remove this plugin"
         />
       );
     }
@@ -78,7 +78,7 @@ export const ProviderStatusBadge: FunctionComponent<{
           label="Update staged"
           icon={meta.icon}
           variant="dot"
-          tooltip="Restart Bazarr+ to activate the staged update"
+          tooltip="Restart SubarrX to activate the staged update"
         />
       );
     }
@@ -89,7 +89,7 @@ export const ProviderStatusBadge: FunctionComponent<{
           label="Install staged"
           icon={meta.icon}
           variant="dot"
-          tooltip="Restart Bazarr+ to activate this plugin"
+          tooltip="Restart SubarrX to activate this plugin"
         />
       );
     }
@@ -99,7 +99,7 @@ export const ProviderStatusBadge: FunctionComponent<{
         label="Restart required"
         icon={meta.icon}
         variant="dot"
-        tooltip="Restart Bazarr+ to activate the staged version"
+        tooltip="Restart SubarrX to activate the staged version"
       />
     );
   }

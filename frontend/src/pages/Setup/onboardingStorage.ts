@@ -5,7 +5,7 @@ const PREFIX = "bazarr.onboarding.";
 /**
  * localStorage keys for the wizard's own bookkeeping, namespaced by base URL.
  *
- * Two Bazarr+ instances served from one host under different base URLs share an
+ * Two SubarrX instances served from one host under different base URLs share an
  * origin, so they shared `bazarr.onboarding.step` and `bazarr.onboarding.intent`
  * too: answering the intent on one moved the other's cursor. The namespace is
  * appended rather than prefixed so the plain key still reads first in a

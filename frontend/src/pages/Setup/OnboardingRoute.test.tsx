@@ -90,7 +90,7 @@ describe("the wizard's own URL", () => {
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     expect(
-      await screen.findByRole("heading", { name: /welcome to bazarr/i }),
+      await screen.findByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe("the wizard's own URL", () => {
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     await user.click(screen.getByRole("button", { name: /get started/i }));
-    await screen.findByRole("heading", { name: /what do you want bazarr/i });
+    await screen.findByRole("heading", { name: /what do you want subarrx/i });
 
     await user.click(screen.getByRole("button", { name: /^back$/i }));
     await waitFor(() =>
@@ -130,14 +130,14 @@ describe("the wizard's own URL", () => {
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     await user.click(screen.getByRole("button", { name: /get started/i }));
-    await screen.findByRole("heading", { name: /what do you want bazarr/i });
+    await screen.findByRole("heading", { name: /what do you want subarrx/i });
 
     await user.click(screen.getByRole("button", { name: /^back$/i }));
     await waitFor(() =>
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     expect(
-      await screen.findByRole("heading", { name: /welcome to bazarr/i }),
+      await screen.findByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
 
     // One press, one move: out of the wizard the way it was entered.
@@ -154,7 +154,7 @@ describe("the wizard's own URL", () => {
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     await user.click(screen.getByRole("button", { name: /get started/i }));
-    await screen.findByRole("heading", { name: /what do you want bazarr/i });
+    await screen.findByRole("heading", { name: /what do you want subarrx/i });
 
     await act(async () => {
       await router.navigate(-1);
@@ -189,7 +189,7 @@ describe("the wizard's own URL", () => {
     const user = userEvent.setup();
     const router = openWizardAt("/setup/intent", ["/", "/setup/intent"]);
 
-    await screen.findByRole("heading", { name: /what do you want bazarr/i });
+    await screen.findByRole("heading", { name: /what do you want subarrx/i });
 
     await user.click(screen.getByRole("button", { name: /^back$/i }));
 
@@ -197,7 +197,7 @@ describe("the wizard's own URL", () => {
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     expect(
-      screen.getByRole("heading", { name: /welcome to bazarr/i }),
+      screen.getByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
   });
 
@@ -218,7 +218,7 @@ describe("the wizard's own URL", () => {
       expect(router.state.location.pathname).toBe("/setup/welcome"),
     );
     expect(
-      screen.getByRole("heading", { name: /welcome to bazarr/i }),
+      screen.getByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
   });
 });

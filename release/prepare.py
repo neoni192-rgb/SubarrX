@@ -50,6 +50,21 @@ def extract_selected(archive, dest, selected, prefix=""):
         target.write_bytes(archive.read(item))
 
 
+def stamp_package_info(path, version):
+    """Stamp the local release identity before hashing the build context."""
+    if not re.fullmatch(r"1\.0\.0-rc\.[1-9][0-9]*", version):
+        raise ValueError("Invalid local release version")
+    raw = path.read_bytes()
+    stamped, count = re.subn(
+        rb"(?m)^packageversion=[^\r\n]*",
+        ("packageversion=SubarrX v" + version).encode("ascii"),
+        raw,
+    )
+    if count != 1:
+        raise ValueError("Expected exactly one packageversion in package_info")
+    path.write_bytes(stamped)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--head", required=True)
@@ -106,6 +121,7 @@ def main():
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
         extract_selected(archive, ctx, lambda n: n in selected or n.startswith(
             ("bazarr/", "custom_libs/", "migrations/")))
+    stamp_package_info(ctx / "package_info", args.version)
     (ctx / "release/subarrx.Dockerfile").rename(ctx / "Dockerfile")
     (ctx / "release").rmdir()
     with zipfile.ZipFile(io.BytesIO(ui)) as archive:

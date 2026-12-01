@@ -1293,7 +1293,7 @@
 .homepageLayout {
   display: grid;
   // The concept composition: discovery takes the wider column and the reader's
-  // own Bazarr+ a fixed 246px rail, separated by a single column gap. The rail
+  // own SubarrX a fixed 246px rail, separated by a single column gap. The rail
   // is not a card but a seam in the same surface, so the page reads as one
   // sheet rather than a column of panels.
   grid-template-columns: minmax(0, 1fr) 246px;
@@ -1312,7 +1312,7 @@
   min-width: 0;
 }
 
-// The reader's own Bazarr+, beside the discovery. A status surface: what is
+// The reader's own SubarrX, beside the discovery. A status surface: what is
 // happening now, what arrived, what is waiting, what needs attention, each
 // with its own mark, the numbers carrying the weight in tabular figures.
 // Rendered as the concept's right rail: a seam (hairline border) on the same
@@ -1763,7 +1763,7 @@
   }
   // One column, so the rail's left seam would dangle at the screen's margin.
   // The concept's narrow treatment moves the seam to the bottom, separating
-  // the reader's Bazarr+ from the discovery above it. The disclosure summary
+  // the reader's SubarrX from the discovery above it. The disclosure summary
   // returns here as the visible control it already is, keeping its
   // remembered open state.
   .panelSummary {

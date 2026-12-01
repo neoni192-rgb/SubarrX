@@ -57,7 +57,7 @@ const SeerrTestButton: FunctionComponent = () => {
               )
             ) {
               setWarning(
-                "This Seerr user cannot request both movies and series. Requests from Bazarr+ will be refused.",
+                "This Seerr user cannot request both movies and series. Requests from SubarrX will be refused.",
               );
             }
           } else {
@@ -137,7 +137,7 @@ const SeerrSection: FunctionComponent = () => {
             description="Shown to users as the link back to Seerr. Leave empty to use the application URL Seerr reports, falling back to the Seerr URL above."
           />
           <MantineText size="sm" c="dimmed">
-            Works with Seerr, Jellyseerr and Overseerr. Requests from Bazarr+
+            Works with Seerr, Jellyseerr and Overseerr. Requests from SubarrX
             are made with this API key. Requested as the Seerr owner and
             approved immediately.{" "}
             <Anchor

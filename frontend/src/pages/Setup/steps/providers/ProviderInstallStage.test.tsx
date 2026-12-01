@@ -260,7 +260,7 @@ describe("ProviderInstallStage", () => {
 
   // A catalog that could not be fetched and a catalog with nothing in it both
   // arrive as `data: undefined`. Reading them as the same thing told a reader
-  // whose request failed that Bazarr+ has no providers, which is a different
+  // whose request failed that SubarrX has no providers, which is a different
   // problem with a different fix, and offered no way to try again.
   it("tells a catalog that failed from a catalog that is empty", async () => {
     const user = userEvent.setup();
@@ -463,7 +463,7 @@ describe("ProviderInstallStage", () => {
     await waitFor(() => {
       expect(restart).toHaveBeenCalled();
     });
-    expect(await screen.findByText(/restarting bazarr/i)).toBeInTheDocument();
+    expect(await screen.findByText(/restarting subarrx/i)).toBeInTheDocument();
     expect(
       screen.getByText(/finishing provider installation/i),
     ).toBeInTheDocument();
@@ -591,7 +591,7 @@ describe("ProviderInstallStage", () => {
     await tickSeconds(9);
     expect(restart).toHaveBeenCalledTimes(1);
     expect(onInstalledNeedsRestart).toHaveBeenCalled();
-    expect(screen.getByText(/restarting bazarr/i)).toBeInTheDocument();
+    expect(screen.getByText(/restarting subarrx/i)).toBeInTheDocument();
   });
 
   it("announces the countdown twice, not once a second", async () => {
@@ -731,7 +731,7 @@ describe("ProviderInstallStage", () => {
     await user.click(screen.getByRole("button", { name: /restart now/i }));
 
     expect(restart).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/restarting bazarr/i)).toBeInTheDocument();
+    expect(await screen.findByText(/restarting subarrx/i)).toBeInTheDocument();
   });
 
   it("does not restart when nothing staged", async () => {
@@ -755,7 +755,7 @@ describe("ProviderInstallStage", () => {
     ).toBeInTheDocument();
     expect(restart).not.toHaveBeenCalled();
     expect(onInstalledNeedsRestart).not.toHaveBeenCalled();
-    expect(screen.queryByText(/restarting bazarr/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/restarting subarrx/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/restarting in/i)).not.toBeInTheDocument();
   });
 
@@ -789,7 +789,7 @@ describe("ProviderInstallStage", () => {
       manifest: subsceneEntry.manifest,
     });
     // Nothing is left failing, so the run finishes the way a clean one does.
-    expect(await screen.findByText(/restarting bazarr/i)).toBeInTheDocument();
+    expect(await screen.findByText(/restarting subarrx/i)).toBeInTheDocument();
     expect(restart).toHaveBeenCalled();
   });
 

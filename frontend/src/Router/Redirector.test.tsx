@@ -111,7 +111,7 @@ describe("Redirector", () => {
   });
 
   it("says so instead of spinning for ever when settings will not answer", () => {
-    // The landing page of a Bazarr+ that cannot answer used to be a spinner
+    // The landing page of a SubarrX that cannot answer used to be a spinner
     // with no message and nothing to press, which is the first thing a broken
     // install shows its owner.
     withState({

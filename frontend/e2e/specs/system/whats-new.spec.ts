@@ -14,7 +14,7 @@ test.describe("What's New", { tag: ["@status"] }, () => {
     const modal = page.getByRole("dialog", { name: "What's New" });
     await expect(modal).toBeVisible();
     await expect(
-      modal.getByText(`What's new in Bazarr+ ${WHATS_NEW_VERSION}`),
+      modal.getByText(`Upstream Bazarr+ release notes (${WHATS_NEW_VERSION})`),
     ).toBeVisible();
     // The tour records itself as seen when it opens. Every other spec writes
     // this same marker to keep it closed, so the build under test has to

@@ -25,7 +25,7 @@ test.describe("onboarding wizard", { tag: ["@stateful", "@wizard"] }, () => {
     await page.getByRole("button", { name: "Get started" }).click();
 
     await expect(
-      stepHeading(page, "What do you want Bazarr+ to do for you?"),
+      stepHeading(page, "What do you want SubarrX to do for you?"),
     ).toBeVisible();
     await expect(
       page.getByRole("radio", { name: INTENT.library }),
@@ -91,7 +91,7 @@ test.describe("onboarding wizard", { tag: ["@stateful", "@wizard"] }, () => {
     await page.goto(appPath("/settings/general"));
     await page.getByRole("button", { name: "Run first-time setup" }).click();
     await expect(page).toHaveURL(/\/setup\/welcome$/);
-    await expect(stepHeading(page, "Welcome to Bazarr+")).toBeVisible();
+    await expect(stepHeading(page, "Welcome to SubarrX")).toBeVisible();
   });
 
   test(

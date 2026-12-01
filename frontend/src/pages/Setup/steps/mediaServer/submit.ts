@@ -99,7 +99,7 @@ export function describeSaveError(reason: unknown): string {
   if (reason instanceof Error && reason.message) {
     return reason.message;
   }
-  return "The save failed and Bazarr+ gave no reason.";
+  return "The save failed and SubarrX gave no reason.";
 }
 
 function toPayload(draft: MediaServerDraft): SaveMediaServerInput {

@@ -1,7 +1,7 @@
 # coding=utf-8
 """The packaged version has to reach the running app.
 
-``package_info`` is what tells System Status it is running "Bazarr+ v2.6.0" and
+``package_info`` is what tells System Status its package identity and
 what sets ``updatemethod=External`` so a container never offers an in-app
 update. ``init`` reads it from a path derived from its own file, and that
 derivation was one directory too high for this repository's layout: it looked
@@ -30,8 +30,26 @@ def test_the_packaged_version_is_readable():
     from utilities.package import read_package_info
 
     info = read_package_info()
-    assert info.get('packageversion', '').startswith('Bazarr+ v'), (
+    assert info.get('packageversion', '').startswith('SubarrX '), (
         f'packageversion did not parse out of package_info: {info!r}')
+
+
+def test_local_release_stamps_package_identity(tmp_path):
+    import runpy
+    from pathlib import Path
+
+    from utilities.package import read_package_info
+
+    root = Path(__file__).resolve().parents[2]
+    stamp = runpy.run_path(str(root / "release" / "prepare.py"))["stamp_package_info"]
+    target = tmp_path / "package_info"
+    target.write_bytes((root / "package_info").read_bytes())
+    original = read_package_info(str(target))
+    stamp(target, "1.0.0-rc.5")
+    stamped = read_package_info(str(target))
+    assert stamped == {**original, "packageversion": "SubarrX v1.0.0-rc.5"}
+    assert stamped["updatemethod"] == "External"
+    assert stamped["packageauthor"] == "SubarrX contributors"
 
 
 def test_the_external_update_method_is_recognised(tmp_path):
