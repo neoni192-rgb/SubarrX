@@ -897,3 +897,67 @@ def test_radarr_single_path_conflict_is_owner_scoped(schema_session, monkeypatch
     assert rows[0].subtitles == "['pl']"
     assert bool(parsed) is not same_owner
     assert bool(events) is not same_owner
+
+
+@pytest.mark.parametrize("initial, expected_writes", [(None, 1), ("new", 0), ("old", 1)])
+def test_bulk_series_sync_only_writes_changed_metadata(schema_session, monkeypatch, initial, expected_writes):
+    from datetime import datetime
+    from sqlalchemy import text
+    import sonarr.sync.series as series_mod
+
+    previous = datetime(2026, 1, 1)
+    schema_session.execute(insert(TableShows).values(
+        id=5, sonarrSeriesId=5, arr_instance_id=3, path="/tv/s",
+        title="S", overview=initial, updated_at_timestamp=previous))
+    schema_session.execute(insert(TableShows).values(
+        id=6, sonarrSeriesId=5, arr_instance_id=4, path="/tv/other",
+        title="Other", overview="sibling", updated_at_timestamp=previous))
+    schema_session.execute(text("CREATE TABLE series_writes (id INTEGER)"))
+    schema_session.execute(text(
+        "CREATE TRIGGER count_series_write AFTER UPDATE ON table_shows "
+        "BEGIN INSERT INTO series_writes VALUES (NEW.id); END"
+    ))
+    monkeypatch.setattr(series_mod, "database", schema_session)
+    events = []
+    monkeypatch.setattr(series_mod, "event_stream", lambda **kw: events.append(kw))
+    monkeypatch.setattr(series_mod, "sync_episodes", lambda **kw: pytest.fail("bulk caller owns episode sync"))
+    monkeypatch.setattr(series_mod, "seriesParser", lambda *a, **k: {
+        "sonarrSeriesId": 5, "path": "/tv/s", "title": "S", "overview": "new"})
+
+    for _ in range(2):
+        series_mod.update_one_series(
+            5, action="updated", series_data={"id": 5}, existing_in_db=True,
+            audio_profiles=[], tags_dict=[], language_profiles=[],
+            skip_episode_sync=True, arr_instance_id=3, serie_default_profile=None)
+
+    rows = schema_session.execute(select(
+        TableShows.id, TableShows.overview, TableShows.updated_at_timestamp
+    ).order_by(TableShows.id)).all()
+    assert rows[0].overview == "new"
+    assert (rows[0].updated_at_timestamp != previous) is bool(expected_writes)
+    assert tuple(rows[1]) == (6, "sibling", previous)
+    assert schema_session.execute(text("SELECT id FROM series_writes")).scalars().all() == [5] * expected_writes
+    assert len(events) == 2
+
+
+def test_manual_series_refresh_still_updates_timestamp(schema_session, monkeypatch):
+    from datetime import datetime
+    import sonarr.sync.series as series_mod
+
+    previous = datetime(2026, 1, 1)
+    schema_session.execute(insert(TableShows).values(
+        id=5, sonarrSeriesId=5, arr_instance_id=3, path="/tv/s",
+        title="S", updated_at_timestamp=previous))
+    monkeypatch.setattr(series_mod, "database", schema_session)
+    monkeypatch.setattr(series_mod, "event_stream", _noop)
+    episodes = []
+    monkeypatch.setattr(series_mod, "sync_episodes", lambda **kw: episodes.append(kw))
+    monkeypatch.setattr(series_mod, "seriesParser", lambda *a, **k: {
+        "sonarrSeriesId": 5, "path": "/tv/s", "title": "S"})
+
+    series_mod.update_one_series(
+        5, action="updated", series_data={"id": 5}, existing_in_db=True,
+        audio_profiles=[], tags_dict=[], language_profiles=[],
+        arr_instance_id=3, serie_default_profile=None)
+    assert schema_session.execute(select(TableShows.updated_at_timestamp)).scalar_one() != previous
+    assert len(episodes) == 1
