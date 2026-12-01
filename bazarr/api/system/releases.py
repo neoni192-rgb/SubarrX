@@ -12,7 +12,7 @@ from app.get_args import args
 
 from ..utils import authenticate
 
-api_ns_system_releases = Namespace('System Releases', description='List Bazarr releases from Github')
+api_ns_system_releases = Namespace('System Releases', description='List SubarrX and dependency releases from Github')
 
 
 @api_ns_system_releases.route('system/releases')
@@ -31,10 +31,10 @@ class SystemReleases(Resource):
     @api_ns_system_releases.response(200, 'Success')
     @api_ns_system_releases.response(401, 'Not Authenticated')
     def get(self):
-        """Get Bazarr releases"""
+        """Get SubarrX and dependency releases"""
         filtered_releases = []
         try:
-            with io.open(os.path.join(args.config_dir, 'config', 'releases.txt'), 'r', encoding='UTF-8') as f:
+            with io.open(os.path.join(args.config_dir, 'config', 'subarrx-releases.json'), 'r', encoding='UTF-8') as f:
                 releases = json.loads(f.read())
 
             for release in releases:
@@ -55,10 +55,10 @@ class SystemReleases(Resource):
                                         "date": release['date'][:10],
                                         "prerelease": release['prerelease'],
                                         "current": release['name'].lstrip('v') == current_version,
-                                        "repo": release.get('repo', 'Bazarr+')}
+                                        "repo": release.get('repo', 'Unknown source')}
 
         except Exception:
             logging.exception(
                 f'BAZARR cannot parse releases caching file: '  # noqa: G004
-                f'{os.path.join(args.config_dir, "config", "releases.txt")}')
+                f'{os.path.join(args.config_dir, "config", "subarrx-releases.json")}')
         return marshal(filtered_releases, self.get_response_model, envelope='data')

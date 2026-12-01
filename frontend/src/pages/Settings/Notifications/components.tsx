@@ -109,7 +109,7 @@ const NotificationForm: FunctionComponent<Props> = ({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                media variables
+                media variables (upstream reference)
               </Anchor>
               .
             </Text>

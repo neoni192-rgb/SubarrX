@@ -73,7 +73,7 @@ describe("SeerrSection", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(
-      screen.getByRole("link", { name: "Read the Seerr guide" }),
+      screen.getByRole("link", { name: "Read the upstream Seerr guide" }),
     ).toHaveAttribute(
       "href",
       "https://lavx.github.io/bazarr/guides/seerr.html",

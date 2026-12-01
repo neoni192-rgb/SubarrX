@@ -279,8 +279,8 @@ def legacy_install(tmp_path_factory):
     (config_dir / "config.ini").write_text(LEGACY_CONFIG_INI, encoding="utf-8")
     # Startup fetches releases and announcements when these are missing. Seed them
     # so the child stays offline.
-    (config_dir / "releases.txt").write_text("[]", encoding="utf-8")
-    (config_dir / "announcements.txt").write_text("[]", encoding="utf-8")
+    (config_dir / "subarrx-releases.json").write_text("[]", encoding="utf-8")
+    (config_dir / "subarrx-announcements.json").write_text("[]", encoding="utf-8")
 
     # get_binary() falls back to an untimed download into <repo>/bin when a binary
     # is not on PATH. Put no-op stubs in front of PATH (POSIX; CI is Linux) so the

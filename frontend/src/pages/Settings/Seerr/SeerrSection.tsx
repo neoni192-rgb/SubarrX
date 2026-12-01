@@ -146,7 +146,7 @@ const SeerrSection: FunctionComponent = () => {
               target="_blank"
               rel="noreferrer"
             >
-              Read the Seerr guide
+              Read the upstream Seerr guide
             </Anchor>
             .
           </MantineText>
