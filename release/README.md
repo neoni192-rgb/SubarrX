@@ -5,7 +5,10 @@ The local candidate uses the unchanged LavX 2.7.2 runtime pinned in
 `subarrx.Dockerfile`, and the application tree from the reviewed SubarrX
 commit. The frontend must be the verified UI artifact from Standard CI for
 the same pull request with an equivalent merge tree. The internal application
-version remains 2.7.2; the image label identifies the SubarrX release candidate.
+version remains 2.7.2 for compatibility. The image label and the stamped
+package_info identify the SubarrX release candidate. The original source
+archive remains unchanged; the generated package_info is included in the
+build-context file hashes.
 
 ## Prepare and build (local only)
 
