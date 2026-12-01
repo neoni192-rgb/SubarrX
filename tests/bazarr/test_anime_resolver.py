@@ -1,9 +1,12 @@
 """Shared resolver tests: no provider, network or production data required."""
+from dataclasses import replace
+from datetime import date
 import hashlib
 import json
 
 import pytest
 
+from anime.corroboration import OfficialEpisode, MalEpisode, MalEpisodeList, corroborate
 from anime.resolver import AnimeEpisodeIndex, MAX_NUMBER
 
 
@@ -277,3 +280,119 @@ def test_default_placement_cannot_be_promoted():
 def test_invalid_catalogue_shape(entries):
     with pytest.raises(ValueError):
         load(catalogue_anime(run()), entries=entries)
+
+def default_catalogue_index(*, targets=None, extra=()):
+    if targets is None:
+        targets = [{"season": 2, "episode": 13, "episode_ids": [101, 102, 103], "default": True}]
+    return load(catalogue_anime(run(targets=targets)), *extra, entries=[entry(part())])
+
+
+def test_candidate_does_not_change_strict_resolution():
+    idx = default_catalogue_index()
+    result = idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102)
+    assert result.status == "CANDIDATE"
+    assert result.catalogue.anilist_episode == 2
+    assert idx.resolve_catalogue(42, 2, 14, tvdb_episode_id=102).status == "AMBIGUOUS"
+
+
+def test_candidate_requires_exact_tvdb_episode_id():
+    idx = default_catalogue_index()
+    assert idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=999).status == "CONFLICT"
+    assert idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=103).status == "CONFLICT"
+    with pytest.raises(ValueError):
+        idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=True)
+
+
+def test_missing_default_ids_block_candidate():
+    idx = default_catalogue_index(targets=[{"season": 2, "episode": 13, "default": True}])
+    assert idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).reason == "default_episode_ids_missing"
+
+
+def test_competing_default_placement_blocks_candidate():
+    other = catalogue_anime(run(targets=[{"season": 2, "episode": 13,
+                                          "episode_ids": [201, 202, 203], "default": True}]), aid=701)
+    idx = default_catalogue_index(extra=(other,))
+    assert idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).status == "AMBIGUOUS"
+
+
+def test_stated_placement_inside_default_season_is_candidate():
+    row = catalogue_anime(run(start=1, end=2, targets=[{"season": 2, "episode": 13,
+                                                        "episode_ids": [101, 102]}]),
+                          run(start=3, end=3, targets=[{"season": 2, "episode": 15,
+                                                        "episode_ids": [103], "default": True}]))
+    idx = load(row, entries=[entry(part())])
+    assert idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).status == "CANDIDATE"
+
+
+def test_candidate_multi_target_rejected():
+    idx = default_catalogue_index(targets=[{"season": 2, "episode": 13,
+                                             "episode_ids": [101, 102, 103], "default": True},
+                                            {"series": 99, "season": 1, "episode": 1}])
+    assert idx.catalogue_candidate(42, 2, 14, tvdb_episode_id=102).status == "AMBIGUOUS"
+
+
+
+
+def evidence_fixture():
+    official = OfficialEpisode(42, 2, 14, 102, "Last Test: Shaman Fight", date(2022, 4, 14))
+    rows = (MalEpisode(1, ("First Fight",), date(2022, 4, 7)),
+            MalEpisode(2, ("Last Test Shaman Fight",), date(2022, 4, 14)),
+            MalEpisode(3, ("Final Fight",), date(2022, 4, 21)))
+    return official, MalEpisodeList(456, rows, True)
+
+
+def test_exact_title_and_date_corroborate_without_admission():
+    official, evidence = evidence_fixture()
+    idx = default_catalogue_index()
+    result = corroborate(idx, official, evidence)
+    assert result.status == "CORROBORATED"
+    assert result.catalogue.anilist_episode == 2
+    assert idx.resolve_catalogue(42, 2, 14, tvdb_episode_id=102).status == "AMBIGUOUS"
+
+
+@pytest.mark.parametrize("changes", [
+    {"complete": False}, {"mal_id": 999}, {"episodes": ()},
+])
+def test_bad_evidence_does_not_corroborate(changes):
+    official, evidence = evidence_fixture()
+    assert corroborate(default_catalogue_index(), official, replace(evidence, **changes)).status != "CORROBORATED"
+
+
+@pytest.mark.parametrize("changes", [
+    {"title": "Different title"}, {"title": "Episode 2"}, {"air_date": date(2022, 4, 15)},
+    {"air_date": None}, {"episode_id": 999},
+])
+def test_official_mismatch_does_not_corroborate(changes):
+    official, evidence = evidence_fixture()
+    assert corroborate(default_catalogue_index(), replace(official, **changes), evidence).status != "CORROBORATED"
+
+
+def test_duplicate_title_and_date_blocked():
+    official, evidence = evidence_fixture()
+    duplicate = replace(evidence.episodes[1], number=4)
+    result = corroborate(default_catalogue_index(), official,
+                         replace(evidence, episodes=(*evidence.episodes, duplicate)))
+    assert result.status == "AMBIGUOUS"
+
+
+def test_wrong_mal_number_blocked():
+    official, evidence = evidence_fixture()
+    wrong = replace(evidence.episodes[1], number=4)
+    result = corroborate(default_catalogue_index(), official,
+                         replace(evidence, episodes=(evidence.episodes[0], wrong, evidence.episodes[2])))
+    assert result.status == "NOT_FOUND"
+
+
+def test_duplicate_episode_number_blocked():
+    official, evidence = evidence_fixture()
+    result = corroborate(default_catalogue_index(), official,
+                         replace(evidence, episodes=(*evidence.episodes, evidence.episodes[1])))
+    assert result.status == "CONFLICT"
+
+
+def test_unknown_competing_date_blocks_uniqueness():
+    official, evidence = evidence_fixture()
+    unknown = replace(evidence.episodes[1], number=4, air_date=None)
+    result = corroborate(default_catalogue_index(), official,
+                         replace(evidence, episodes=(*evidence.episodes, unknown)))
+    assert result.status == "UNSUPPORTED"

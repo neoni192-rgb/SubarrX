@@ -200,6 +200,7 @@ class AnimeEpisodeIndex:
     dataset_sha256: str
     _placements: Mapping[tuple[int, int], tuple[_Placement, ...]]
     _default_seasons: frozenset[tuple[int, int]]
+    _default_placements: Mapping[tuple[int, int], tuple[_Placement, ...]]
     _catalogue_parts: Mapping[int, tuple[_CataloguePart, ...]]
     _unknown_catalogue_anime: frozenset[int]
 
@@ -222,6 +223,7 @@ class AnimeEpisodeIndex:
             raise ValueError("Unsupported animap v2 dataset")
         placements = defaultdict(list)
         defaults = set()
+        default_placements = defaultdict(list)
         anime_ids = set()
         anime_last = {}
         for anime in _list(data.get("anime")):
@@ -263,13 +265,18 @@ class AnimeEpisodeIndex:
                         # A default states a season but not an explicit episode.
                         # It may compete with a stated placement in that season.
                         defaults.add(key)
+                        default_placements[key].append(
+                            _Placement(aid, kind, start, first, span,
+                                       anidb_ids, tvdb_ids, len(targets) != 1))
                         continue
                     placements[key].append(_Placement(aid, kind, start, first, span,
                                                       anidb_ids, tvdb_ids, len(targets) != 1))
         catalogue_parts, unknown_catalogue = _catalogue_index(data["entries"], anime_last)
         return cls(expected_sha256,
                    MappingProxyType({key: tuple(value) for key, value in placements.items()}),
-                   frozenset(defaults), catalogue_parts, unknown_catalogue)
+                   frozenset(defaults),
+                   MappingProxyType({key: tuple(value) for key, value in default_placements.items()}),
+                   catalogue_parts, unknown_catalogue)
 
     def resolve(self, tvdb_series_id: int, season: int, episode: int, *,
                 tvdb_episode_id: int | None = None) -> EpisodeResolution:
@@ -319,7 +326,9 @@ class AnimeEpisodeIndex:
         """
         base = self.resolve(tvdb_series_id, season, episode,
                             tvdb_episode_id=tvdb_episode_id)
+        return self._catalogue_from_mapping(base)
 
+    def _catalogue_from_mapping(self, base):
         def result(status, reason, catalogue=None):
             return CatalogueResolution(status, reason, self.dataset_sha256,
                                        base.mapping, catalogue)
@@ -341,3 +350,55 @@ class AnimeEpisodeIndex:
         return result("MAPPED", "single_catalogue_part",
                       CatalogueEpisode(p.anilist_id, p.offset + m.anidb_episode - p.start + 1,
                                        p.mal_ids))
+
+    def catalogue_candidate(self, tvdb_series_id: int, season: int, episode: int, *,
+                            tvdb_episode_id: int) -> CatalogueResolution:
+        """Expose a bounded hypothesis for independent corroboration only.
+
+        Never change resolve()/resolve_catalogue() admission. A default TVDB
+        ID may itself be derived from the default offset, so equality is a
+        necessary consistency check, not independent episode evidence.
+        """
+        _integer(tvdb_episode_id)
+        base = self.resolve_catalogue(tvdb_series_id, season, episode,
+                                      tvdb_episode_id=tvdb_episode_id)
+        if base.reason != "default_season_placement":
+            return base
+
+        def blocked(status, reason):
+            return CatalogueResolution(status, reason, self.dataset_sha256)
+
+        key = (tvdb_series_id, season)
+        stated = self._placements.get(key, ())
+        defaults = self._default_placements.get(key, ())
+        if any(not p.tvdb_ids for p in defaults):
+            return blocked("AMBIGUOUS", "default_episode_ids_missing")
+        matches = []
+        for p in (*stated, *defaults):
+            offset = episode - p.tvdb_start
+            within = 0 <= offset < p.span
+            # A repeated or displaced ID anywhere in this season is a conflict,
+            # even if the other run is outside the proposed episode position.
+            if p.tvdb_ids.count(tvdb_episode_id) > int(
+                    within and bool(p.tvdb_ids) and p.tvdb_ids[offset] == tvdb_episode_id):
+                return blocked("CONFLICT", "displaced_or_duplicate_tvdb_episode_id")
+            if within:
+                matches.append(p)
+        if len(matches) != 1 or matches[0].multiple_targets:
+            return blocked("AMBIGUOUS" if matches else "NOT_FOUND",
+                           "multiple_candidate_placements" if matches else "no_candidate_placement")
+        p = matches[0]
+        if p.kind != "regular" or not p.tvdb_ids:
+            return blocked("UNSUPPORTED", "candidate_not_regular_or_missing_tvdb_id")
+        offset = episode - p.tvdb_start
+        if p.tvdb_ids[offset] != tvdb_episode_id:
+            return blocked("CONFLICT", "candidate_tvdb_episode_id_mismatch")
+        mapping = EpisodeMapping(tvdb_series_id, season, episode, tvdb_episode_id,
+                                 p.anidb_id, p.anidb_start + offset,
+                                 p.anidb_ids[offset] if p.anidb_ids else None)
+        proposed = self._catalogue_from_mapping(
+            EpisodeResolution("CANDIDATE", "candidate_placement", self.dataset_sha256, mapping))
+        if proposed.status != "MAPPED":
+            return proposed
+        return CatalogueResolution("CANDIDATE", "requires_episode_corroboration",
+                                   self.dataset_sha256, mapping, proposed.catalogue)
