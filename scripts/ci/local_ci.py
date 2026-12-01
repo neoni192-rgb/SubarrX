@@ -477,7 +477,7 @@ def main() -> int:
     parser.add_argument("--logs", required=True)
     parser.add_argument("--work", required=True)
     parser.add_argument("--history", default="")
-    parser.add_argument("--docs-base", default="origin/development")
+    parser.add_argument("--docs-base", default="origin/develop")
     parser.add_argument("--hero", action="store_true",
                         help="run Release hero even when nothing it builds from changed")
     args = parser.parse_args()

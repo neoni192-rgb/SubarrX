@@ -1,9 +1,9 @@
 name: Neoni Task Profile
 on:
   push:
-    branches: [neoni/rc4-task-profile]
+    branches: [main, develop, neoni/rc4-task-profile]
   pull_request:
-    branches: [neoni/rc3-scan-stability, neoni/development]
+    branches: [main, develop, neoni/rc3-scan-stability, neoni/development]
     paths:
       - bazarr/app/activity.py
       - bazarr/app/jobs_queue.py
