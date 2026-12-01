@@ -150,3 +150,66 @@ def test_invalid_mal_id(tmp_path, mid):
     with pytest.raises(ValueError):
         c.get(mid)
     session.get.assert_not_called()
+
+
+
+def season_response(mid=123, **changes):
+    data = {"mal_id": mid, "titles": [{"title": "Example Anime"}],
+            "year": 2025, "episodes": 12, "type": "TV", "relations": []}
+    data.update(changes)
+    return response({"data": data})
+
+
+def test_season_metadata_by_id_and_cache(tmp_path):
+    c, session = client(tmp_path, [season_response()])
+    out = c.get_season(123)
+    assert out.mal_id == 123 and out.episodes == 12
+    assert c.get_season(123) == out
+    assert session.get.call_count == 1
+    assert session.get.call_args.args[0].endswith("/v4/anime/123/full")
+    assert session.get.call_args.kwargs["allow_redirects"] is False
+
+
+@pytest.mark.parametrize("changes", [
+    {"mid": 999}, {"episodes": True}, {"titles": []}, {"year": True},
+    {"relations": None}, {"type": None},
+])
+def test_bad_season_metadata(tmp_path, changes):
+    c, _ = client(tmp_path, [season_response(**changes)])
+    with pytest.raises(JikanError):
+        c.get_season(123)
+
+
+def test_tvdb_fast_path_no_episode_requests(tmp_path):
+    from anime.jikan import resolve_tvdb_season
+    from anime.season import LocalSeason
+    bridge = Mock()
+    bridge.season_ids.side_effect = [(123,), (456,)]
+    c, session = client(tmp_path, [season_response()])
+    out = resolve_tvdb_season(42, 1, LocalSeason(("Example Anime",), 2025, 12, True),
+                              bridge, None, c)
+    assert out.episode(12) == (123, 12)
+    assert session.get.call_count == 1
+
+
+def test_tvdb_fast_path_unavailable_competing_id(tmp_path):
+    from anime.jikan import resolve_tvdb_season
+    from anime.season import LocalSeason
+    bridge = Mock()
+    bridge.season_ids.side_effect = [(123, 124), ()]
+    c, session = client(tmp_path, [season_response(), response(status=500)])
+    out = resolve_tvdb_season(42, 1, LocalSeason(("Example Anime",), 2025, 12, True),
+                              bridge, None, c)
+    assert out.status == "UNAVAILABLE"
+    assert out.episode(1) is None
+    assert session.get.call_count == 2
+
+
+def test_tvdb_fast_path_without_ids(tmp_path):
+    from anime.jikan import resolve_tvdb_season
+    from anime.season import LocalSeason
+    c, session = client(tmp_path, [])
+    out = resolve_tvdb_season(42, 1, LocalSeason(("Example Anime",), 2025, 12, True),
+                              None, None, c)
+    assert out.status == "NOT_FOUND"
+    session.get.assert_not_called()

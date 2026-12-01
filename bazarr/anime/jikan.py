@@ -21,6 +21,7 @@ import requests
 
 from .corroboration import MalEpisode, MalEpisodeList
 from .resolver import MAX_ID, MAX_NUMBER, _object, _reject_constant
+from .season import MalSeason, SeasonMatch, discover_season_ids, resolve_season
 
 
 MAX_PAGE_BYTES = 2 * 1024 * 1024
@@ -121,6 +122,7 @@ class JikanEpisodeClient:
         self._sleep = sleep
         self._last_request = None
         self._lock = threading.Lock()
+        self._season_cache = {}
 
     def _path(self, mal_id):
         return self.cache_dir / f"{mal_id}.json"
@@ -175,6 +177,9 @@ class JikanEpisodeClient:
                 temporary.unlink(missing_ok=True)
 
     def _page(self, mal_id, page, deadline):
+        return self._request(f"anime/{mal_id}/episodes", {"page": page}, deadline)
+
+    def _request(self, path, params, deadline):
         if self._last_request is not None:
             pause = 0.5 - (self._monotonic() - self._last_request)
             if pause > 0:
@@ -183,8 +188,8 @@ class JikanEpisodeClient:
         if remaining <= 0:
             raise JikanError("Jikan fetch deadline exceeded")
         self._last_request = self._monotonic()
-        with self._session.get(f"{self.base_url}/v4/anime/{mal_id}/episodes",
-                               params={"page": page}, headers={"Accept": "application/json"},
+        with self._session.get(f"{self.base_url}/v4/{path}",
+                               params=params, headers={"Accept": "application/json"},
                                timeout=(min(5, remaining), min(10, remaining)),
                                allow_redirects=False, stream=True) as response:
             if response.status_code != 200:
@@ -239,3 +244,91 @@ class JikanEpisodeClient:
                     RecursionError, OverflowError) as exc:
                 # Do not log a URL, response body or transport credentials.
                 raise JikanError("Jikan episode metadata unavailable or invalid") from exc
+
+
+    def get_season(self, mal_id):
+        """Fetch compact entry metadata by ID only; bounded in-memory TTL cache."""
+        _positive(mal_id, MAX_ID)
+        with self._lock:
+            now = self._clock()
+            cached = self._season_cache.get(mal_id)
+            if cached is not None and 0 <= now - cached[0] < POSITIVE_TTL:
+                return cached[1]
+            try:
+                payload = self._request(f"anime/{mal_id}/full", None, self._monotonic() + 15)
+                entry = _season_entry(payload, mal_id)
+            except JikanError:
+                raise
+            except (requests.RequestException, OSError, ValueError, TypeError,
+                    RecursionError, OverflowError) as exc:
+                raise JikanError("Jikan season metadata unavailable or invalid") from exc
+            if len(self._season_cache) >= 512:
+                self._season_cache.pop(next(iter(self._season_cache)))
+            self._season_cache[mal_id] = (self._clock(), entry)
+            return entry
+
+
+def _season_entry(payload, mal_id):
+    row = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(row, dict) or _positive(row.get("mal_id"), MAX_ID) != mal_id:
+        raise ValueError("MAL identity mismatch")
+    titles = row.get("titles")
+    if not isinstance(titles, list) or not 1 <= len(titles) <= 64:
+        raise ValueError("Invalid catalogue titles")
+    names = []
+    for item in titles:
+        name = item.get("title") if isinstance(item, dict) else None
+        if not isinstance(name, str) or not name.strip() or len(name) > 2048:
+            raise ValueError("Invalid catalogue title")
+        names.append(name)
+    year = row.get("year")
+    if year is None:
+        aired = row.get("aired")
+        if isinstance(aired, dict) and aired.get("from"):
+            year = _date(aired["from"]).year
+    if year is not None and (type(year) is not int or not 1900 <= year <= 2200):
+        raise ValueError("Invalid premiere year")
+    count = row.get("episodes")
+    if count is not None:
+        _positive(count, MAX_NUMBER)
+    kind = row.get("type")
+    if not isinstance(kind, str) or not kind or len(kind) > 32:
+        raise ValueError("Invalid catalogue type")
+    relations = row.get("relations")
+    if not isinstance(relations, list) or len(relations) > 128:
+        raise ValueError("Invalid catalogue relations")
+    sequels = []
+    for relation in relations:
+        if not isinstance(relation, dict):
+            raise ValueError("Invalid catalogue relation")
+        if relation.get("relation") != "Sequel":
+            continue
+        items = relation.get("entry")
+        if not isinstance(items, list) or len(items) > 64:
+            raise ValueError("Invalid sequel list")
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid sequel")
+            if item.get("type") == "anime":
+                sequels.append(_positive(item.get("mal_id"), MAX_ID))
+    return MalSeason(mal_id, tuple(names), year, count, kind, tuple(dict.fromkeys(sequels)))
+
+
+def resolve_tvdb_season(series, season, local, bridge, animap, client):
+    """Fast path: TVDB identity hints, compact MAL entries, season offsets.
+
+    No episode-list fetch or textual search. Non-candidates are explicit
+    escalation signals. Do not silently drop unavailable competing entries.
+    """
+    hints = discover_season_ids(series, season, bridge, animap)
+    if not hints.mal_ids:
+        return SeasonMatch("NOT_FOUND", "no_mal_identity_hint")
+    if len(hints.mal_ids) > 8:
+        return SeasonMatch("UNSUPPORTED", "season_metadata_budget")
+    if local.regular_contiguous is not True:
+        return SeasonMatch("UNSUPPORTED", "non_contiguous_or_special_season")
+    try:
+        entries = tuple(client.get_season(mid) for mid in hints.mal_ids)
+    except JikanError:
+        return SeasonMatch("UNAVAILABLE", "season_metadata_unavailable")
+    return resolve_season(local, entries)
