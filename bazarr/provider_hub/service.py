@@ -2078,14 +2078,14 @@ def test_provider_connection(provider_id: str) -> dict[str, Any] | None:
     ) as job:
         if provider.get("pending_restart") or provider.get("state") != "active":
             job.update(
-                message="Restart Bazarr+ before testing this staged plugin",
+                message="Restart SubarrX before testing this staged plugin",
                 details={"status": "pending_restart"},
             )
             return {
                 "provider_id": provider_id,
                 "ok": False,
                 "status": "pending_restart",
-                "message": "Restart Bazarr+ before testing this staged plugin",
+                "message": "Restart SubarrX before testing this staged plugin",
             }
 
         manifest_data = provider.get("manifest")
@@ -2390,7 +2390,7 @@ def _catalog_binding(
 ) -> tuple[str | None, bool]:
     """The catalog source an install of ``manifest`` binds to, and its trust.
 
-    Only an entry Bazarr+ holds binds an install: one whose manifest equals this
+    Only an entry SubarrX holds binds an install: one whose manifest equals this
     one apart from ``source.trusted``, from ``source_id`` when it is given, else a
     trusted source first. A forged manifest matches no trusted entry and installs
     untrusted. The manifest's own source fields are data, never its identity.
@@ -2442,10 +2442,10 @@ def _install_refusal(state: dict[str, Any], source_id: str | None, provider_id: 
 
 
 def _with_origin(provider: dict[str, Any], state: dict[str, Any]) -> dict[str, Any]:
-    """A serialized installation with its origin and the source Bazarr+ bound it to.
+    """A serialized installation with its origin and the source SubarrX bound it to.
 
     The stored ``source_id`` is authoritative once the install is bound; the name
-    comes from Bazarr+'s own source record, never from the manifest. An install
+    comes from SubarrX's own source record, never from the manifest. An install
     that is not bound, or whose source is gone, has no source name.
     """
     result = dict(provider)
@@ -2661,10 +2661,10 @@ def _stage_validated(
         if is_update:
             message = (
                 f"Staged update {existing_version} -> {validated.version} "
-                f"(restart Bazarr+ to activate)"
+                f"(restart SubarrX to activate)"
             )
         else:
-            message = f"Staged install of v{validated.version} (restart Bazarr+ to activate)"
+            message = f"Staged install of v{validated.version} (restart SubarrX to activate)"
         job.update(message=message)
         return _redact_installation(installation)
 
@@ -2689,7 +2689,7 @@ def stage_install(
     manifest: dict[str, Any], install_timeout: float | None = None, checkpoint=None,
     source_id: str | None = None,
 ) -> dict[str, Any]:
-    """Install ``manifest``, bound to the catalog entry Bazarr+ holds for it.
+    """Install ``manifest``, bound to the catalog entry SubarrX holds for it.
 
     ``source_id`` names the source whose entry it is; without it, the entry whose
     manifest equals this one binds it. A manifest no entry holds installs
@@ -2768,7 +2768,7 @@ def resolve_catalog_install(
     version, name}``, or ProviderHubInstallError with the reason it is refused.
 
     A request names an entry by source, provider id and version. A raw manifest
-    is taken only when it equals an entry Bazarr+ holds, and then names that one.
+    is taken only when it equals an entry SubarrX holds, and then names that one.
     """
     entry = _requested_entry(load_state(), source_id, provider_id, version, manifest)
     return {
@@ -3004,7 +3004,7 @@ def remove_installation(provider_id: str) -> bool:
         if result == "removed_pending":
             job.update(message=f"Removed pending install of '{target_name}'")
             return True
-        job.update(message=f"Staged removal of '{target_name}' (restart Bazarr+ to finalize)")
+        job.update(message=f"Staged removal of '{target_name}' (restart SubarrX to finalize)")
         return True
 
 

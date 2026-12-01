@@ -16,9 +16,10 @@ from app.get_args import args
 from app.config import settings
 
 # Fork configuration - allows overriding via environment variable
-# Default: LavX/bazarr (this fork)
+# Default: the SubarrX project
 # To use upstream releases, set BAZARR_RELEASES_REPO to the upstream repo
-RELEASES_REPO = os.environ.get('BAZARR_RELEASES_REPO', 'LavX/bazarr')
+SUBARRX_RELEASES_REPO = 'neoni192-rgb/SubarrX'
+RELEASES_REPO = os.environ.get('BAZARR_RELEASES_REPO', SUBARRX_RELEASES_REPO)
 
 # Microservice repositories to include in releases page.
 # opensubtitles-scraper is intentionally absent: it is no longer bundled with Bazarr+
@@ -73,6 +74,10 @@ def _fetch_repo_releases(repo, label=None):
     return releases
 
 
+def release_repo_label():
+    return 'SubarrX' if RELEASES_REPO.lower() == SUBARRX_RELEASES_REPO.lower() else RELEASES_REPO
+
+
 def check_releases(job_id=None, startup=False, wait_for_completion=False):
     # startup is used to prevent trying to create a job before the jobs queue is initialized
     if not startup and not job_id:
@@ -80,16 +85,16 @@ def check_releases(job_id=None, startup=False, wait_for_completion=False):
                                          wait_for_completion=wait_for_completion)
         return
 
-    releases = _fetch_repo_releases(RELEASES_REPO, label='Bazarr+')
+    releases = _fetch_repo_releases(RELEASES_REPO, label=release_repo_label())
 
     for repo, label in MICROSERVICE_REPOS:
         releases.extend(_fetch_repo_releases(repo, label=label))
 
     releases.sort(key=lambda r: r['date'], reverse=True)
 
-    with open(os.path.join(args.config_dir, 'config', 'releases.txt'), 'w') as f:
+    with open(os.path.join(args.config_dir, 'config', 'subarrx-releases.json'), 'w') as f:
         json.dump(releases, f)
-    logging.debug(f'BAZARR saved {len(releases)} releases to releases.txt')  # noqa: G004
+    logging.debug(f'BAZARR saved {len(releases)} releases to subarrx-releases.json')  # noqa: G004
 
     if job_id:
         jobs_queue.update_job_name(job_id=job_id, new_job_name="Updated Release Info")
@@ -114,8 +119,10 @@ def check_if_new_update():
 
     check_releases(startup=True)
 
-    with open(os.path.join(args.config_dir, 'config', 'releases.txt'), 'r') as f:
+    with open(os.path.join(args.config_dir, 'config', 'subarrx-releases.json'), 'r') as f:
         data = json.load(f)
+    # Dependency releases are informational, never application update candidates.
+    data = [item for item in data if item.get('repo') == release_repo_label()]
     if not args.no_update:
         release = None
         if use_prerelease:

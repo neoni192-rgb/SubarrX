@@ -368,6 +368,7 @@ def test_a_foreign_host_is_refused_on_the_page_with_neither_key_nor_shell(fresh_
 
     assert response.status_code == 421
     assert "attacker.example.com" in body
+    assert "<title>SubarrX does not recognize this address</title>" in body
     assert "general.allowed_hosts" in body
     assert "BAZARR_ALLOWED_HOSTS" in body
     assert API_KEY not in body
@@ -385,6 +386,7 @@ def test_the_api_answers_json_with_a_reason_code(fresh_state):
     assert response.status_code == 421
     assert payload["code"] == "host_not_allowed"
     assert payload["host"] == FOREIGN_HOST
+    assert payload["message"].startswith("SubarrX does not answer")
     assert API_KEY not in payload["message"]
 
 

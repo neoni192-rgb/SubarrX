@@ -857,6 +857,8 @@ it.each([
 ] as const)("points %s at its part of the guide", async (kind, href) => {
   setup(kind);
   expect(
-    await screen.findByRole("link", { name: "Read the media servers guide" }),
+    await screen.findByRole("link", {
+      name: "Read the upstream media servers guide",
+    }),
   ).toHaveAttribute("href", href);
 });
