@@ -501,7 +501,7 @@ def test_download_is_a_standard_job_and_the_file_is_fetched_by_ticket(authentica
     assert listed["error"] is None and listed["retryable"] is True and listed["stopped"] is False
     # The terminal socket event carries the same outcome.
     assert job_events[-1]["payload"] == {"job_id": job_id, "status": "completed", "progress_value": None,
-                                         "error": None, "action": listed["action"]}
+                                         "error": None, "warning": None, "action": listed["action"]}
     # Neither the bytes nor the authority scope ever reach the jobs list.
     everything = authenticated_client.get("/api/system/jobs", headers=HEADERS)
     assert b"Forced translation" not in everything.data and b"authority" not in everything.data
