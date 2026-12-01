@@ -1,4 +1,4 @@
-# Bazarr Frontend
+# SubarrX Frontend
 
 ## Dependencies
 
@@ -14,14 +14,17 @@
 1. Clone or download this repository
 
    ```
-   $ git clone https://github.com/LavX/bazarr.git
-   $ cd bazarr/frontend
+   $ git clone --recursive https://github.com/neoni192-rgb/SubarrX.git
+   $ cd SubarrX
+   $ git switch develop
+   $ git submodule update --init --recursive
+   $ cd frontend
    ```
 
 2. Install build dependencies in the project directory
 
    ```
-   $ npm install
+   $ npm ci
    ```
 
 3. (Optional) Duplicate `.env.development` file and rename to `.env.development.local`
@@ -44,10 +47,10 @@
    VITE_PROXY_URL=http://localhost:6767
    ```
 
-6. Run Bazarr backend
+6. Run the SubarrX backend
 
    ```
-   $ python3 ../bazarr.py
+   $ python3 ../bazarr.py --no-update
    ```
 
 7. Run the web development tool

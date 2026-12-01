@@ -16,7 +16,7 @@ SubarrX is in active development. The stable source branch is `main`; the next r
 
 - RC3: consolidated foundation, verified Quick Scan and scan stability.
 - RC4: scheduler and queue profiling, provider error handling, Radarr path conflict handling, and fewer redundant missing-subtitle database writes. See [PR #9](https://github.com/neoni192-rgb/SubarrX/pull/9).
-- RC5: further optimizations guided by actual workload measurements.
+- RC5: unified application naming and package identity, retaining the RC4 performance and reliability improvements.
 
 Release candidates are built locally. **There is not yet a published SubarrX container image or a supported public installer.** Upstream Bazarr+ images, releases and installers are separate products. Do not use them expecting SubarrX-specific changes.
 
@@ -31,7 +31,7 @@ Release candidates are built locally. **There is not yet a published SubarrX con
 | Providers | Provider Hub plugins, provider scoring and configurable search behavior |
 | Storage | SQLite and PostgreSQL support |
 
-These capabilities build on the Bazarr+ foundation. See the [upstream documentation](https://lavx.github.io/bazarr/guides/) for detailed descriptions of inherited functionality.
+These capabilities build on the Bazarr+ foundation. See the project documentation below for SubarrX release and setup instructions.
 
 ## What SubarrX adds
 
@@ -47,7 +47,7 @@ Performance improvements are validated with regression tests and benchmarks. No 
 
 ### Build a local release candidate
 
-Follow the [local release build instructions](release/README.md). The release tool uses a reviewed source commit, its verified CI frontend artifact and a pinned Bazarr+ runtime. It does not publish an image.
+Follow the [local release build instructions](release/README.md) from the reviewed candidate's source tree (RC5 is integrated in develop). The release tool uses a reviewed source commit, its verified CI frontend artifact and a pinned Bazarr+ runtime. It does not publish an image.
 
 ### Docker Compose Setup
 
@@ -56,7 +56,8 @@ After building the corresponding local candidate, create a Compose file based on
 ```yaml
 services:
   bazarr:
-    image: subarrx:1.0.0-rc.3
+    image: subarrx:1.0.0-rc.5
+    pull_policy: never
     restart: unless-stopped
     ports:
       - "127.0.0.1:6767:6767"
@@ -88,7 +89,7 @@ docker compose up -d --pull never
 
 Open http://localhost:6767 on the host. Configure library connections, path mappings, profiles and subtitle providers in the web interface. Keep the port binding aligned with the configured application port.
 
-The repository's inherited Compose, marketplace packages, installer and website are not SubarrX release artifacts. Use the local build instructions above instead.
+The root Compose template also uses a local SubarrX image. The inherited marketplace packages, installer and website are upstream reference material, not SubarrX release artifacts. Use the local build instructions above instead.
 
 ### Existing Bazarr or Bazarr+ installations
 

@@ -1,6 +1,6 @@
 # SubarrX support
 
-Read the [project README](README.md) for the current release status and local build instructions. The [Bazarr+ guides](https://lavx.github.io/bazarr/guides/) describe inherited functionality, not a SubarrX installer or support service.
+Read the [project README](README.md) for the current release status and local build instructions.
 
 - Report reproducible bugs in [SubarrX Issues](https://github.com/neoni192-rgb/SubarrX/issues/new?template=bug_report.md).
 - Suggest general improvements using the [feature request template](https://github.com/neoni192-rgb/SubarrX/issues/new?template=feature_request.md).

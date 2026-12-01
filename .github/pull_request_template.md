@@ -8,7 +8,7 @@ List the checks you ran and any behavior that still needs live verification.
 
 ## Checklist
 
-- [ ] This pull request targets `development`.
+- [ ] This pull request targets `develop` (or `main` for a release promotion).
 - [ ] I kept credentials, private media details and private planning references out of the change.
 - [ ] I added or updated focused tests when behavior changed.
 - [ ] I updated user documentation when configuration or visible behavior changed.
