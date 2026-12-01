@@ -1864,7 +1864,11 @@ def runtime_provider_configs() -> dict[str, dict[str, Any]]:
         # (the worker config is laid over it), so only a field neither
         # source supplies keeps the provider out. Say why on the
         # installation once, not on every pool build.
-        if _unsatisfied_secret_fields(provider_id, installation, state):
+        # Use the same decoded snapshot for admission and worker config.
+        # A second decode would repeat secret-store and manifest work and
+        # could disagree with the first one if a credential became unreadable.
+        effective, undecryptable = _effective_installation_config(installation, state)
+        if any(not _settings_section_supplies(provider_id, field) for field in undecryptable):
             if installation.get("last_error") != DECRYPT_FAILED_MESSAGE:
                 _record_provider_last_error(provider_id, DECRYPT_FAILED_MESSAGE)
             continue
@@ -1874,7 +1878,7 @@ def runtime_provider_configs() -> dict[str, dict[str, Any]]:
             # The note was only ever the echo of the block, so leaving it
             # would keep asking for a re-entry that already happened.
             _record_provider_last_error(provider_id, None)
-        configs[provider_id] = _effective_installation_config(installation, state)[0]
+        configs[provider_id] = effective
     return configs
 
 
@@ -1890,19 +1894,6 @@ def _settings_section_supplies(provider_id: str, field: str) -> bool:
         return section.get(field) not in (None, "", [], {})
     except Exception:
         return False
-
-
-def _unsatisfied_secret_fields(provider_id: str, installation: dict[str, Any],
-                               state: dict[str, Any] | None = None) -> set[str]:
-    """The installation's secret fields whose stored value will not
-    decrypt and whose settings section supplies no live value either:
-    exactly the ones that leave the provider without a credential."""
-    _effective, undecryptable = _effective_installation_config(installation, state)
-    return {
-        field
-        for field in undecryptable
-        if not _settings_section_supplies(provider_id, field)
-    }
 
 
 # The state-derived inputs of the decrypt block, cached per state.json
