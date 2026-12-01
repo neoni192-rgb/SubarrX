@@ -1,10 +1,9 @@
-# Support
+# SubarrX support
 
-Start with the [Bazarr+ guides](https://lavx.github.io/bazarr/guides/) for installation, providers, migration, subtitle processing and integrations.
+Read the [project README](README.md) for the current release status and local build instructions. The [Bazarr+ guides](https://lavx.github.io/bazarr/guides/) describe inherited functionality, not a SubarrX installer or support service.
 
-- For setup questions and community help, join [Discord](https://discord.gg/fpp5JXmB8f).
-- For a reproducible bug, use the [bug report form](https://github.com/LavX/bazarr/issues/new?template=bug_report.md).
-- For a product suggestion, use the [feature request form](https://github.com/LavX/bazarr/issues/new?template=feature_request.md).
+- Report reproducible bugs in [SubarrX Issues](https://github.com/neoni192-rgb/SubarrX/issues/new?template=bug_report.md).
+- Suggest general improvements using the [feature request template](https://github.com/neoni192-rgb/SubarrX/issues/new?template=feature_request.md).
 - For a vulnerability, follow [SECURITY.md](SECURITY.md) and report it privately.
 
-Before posting logs, remove API keys, passwords, tokens, media names and filesystem paths you do not want to disclose.
+Include your local image tag or source commit, relevant configuration and reproduction steps. Remove API keys, passwords, tokens, private media names and paths from logs.

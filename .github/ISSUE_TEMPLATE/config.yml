@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 📗 Wiki
-    url: https://lavx.github.io/bazarr/guides/
-    about: Installation, setup and the guides for each feature.
-  - name: 💬 Discord
-    url: https://discord.gg/fpp5JXmB8f
-    about: Questions, help with a setup, and anything that is not yet a bug or a request.
+  - name: SubarrX documentation
+    url: https://github.com/neoni192-rgb/SubarrX#readme
+    about: Project status and local release instructions.
+  - name: Security report
+    url: https://github.com/neoni192-rgb/SubarrX/security/advisories/new
+    about: Report vulnerabilities privately, not in public issues.

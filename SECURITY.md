@@ -1,12 +1,12 @@
-# Security Policy
+# SubarrX security policy
 
 ## Supported versions
 
-Security fixes are developed against the `development` branch and included in the next appropriate release. If a report affects an older release, maintainers may ask the reporter to confirm it against the latest release.
+SubarrX is in release-candidate development. Security fixes are reviewed against `develop` and promoted to `main` as appropriate. Include the exact affected image tag or source commit when reporting an issue.
 
 ## Reporting a vulnerability
 
-Please use [GitHub private vulnerability reporting](https://github.com/LavX/bazarr/security/advisories/new). Do not open a public issue for a vulnerability that has not been disclosed or fixed.
+Please use [GitHub private vulnerability reporting](https://github.com/neoni192-rgb/SubarrX/security/advisories/new). Do not open a public issue for a vulnerability that has not been disclosed or fixed.
 
 Include the affected version, relevant configuration, reproduction steps, expected impact and any suggested mitigation. Remove API keys, passwords, tokens, media names and other private data from logs or screenshots.
 

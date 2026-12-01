@@ -4,7 +4,7 @@
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Status: development](https://img.shields.io/badge/status-release%20candidate-orange)](https://github.com/neoni192-rgb/SubarrX/pulls)
 
-**Self-hosted subtitle management, with a focus on performance, reliability and anime libraries.**
+**Self-hosted subtitle management, with a focus on performance, reliability and large media libraries.**
 
 SubarrX is an independent fork of [Bazarr+](https://github.com/LavX/bazarr), which builds on [Bazarr](https://github.com/morpheus65535/bazarr). It retains the existing subtitle-management features while improving library indexing, search reliability, resource usage and support for large media collections.
 
@@ -26,7 +26,6 @@ Release candidates are built locally. **There is not yet a published SubarrX con
 | --- | --- |
 | Library automation | Sonarr and Radarr integration, multi-instance libraries, scheduled subtitle searches and language profiles |
 | Standalone search | Discover search, preview and subtitle downloads without a connected library |
-| Anime | Anime-aware subtitle providers and matching; further ANSI2 integration is planned |
 | Subtitle processing | SRT and ASS workflows, synchronization, embedded track detection, translation, bilingual and trilingual composition |
 | Media servers | Refresh support for Emby, Jellyfin, Plex and Silo |
 | Providers | Provider Hub plugins, provider scoring and configurable search behavior |
@@ -118,9 +117,8 @@ Use Python and Node versions supported by the project. Run relevant regression t
 
 1. Measure and improve indexing, synchronization, database operations and provider searches.
 2. Reduce unnecessary CPU, memory and disk activity without compromising subtitle correctness.
-3. Integrate ANSI2 more closely and improve anime episode matching.
-4. Improve the responsiveness and usability of the interface.
-5. Establish a dedicated SubarrX release and distribution process.
+3. Improve the responsiveness and usability of the interface.
+4. Establish a dedicated SubarrX release and distribution process.
 
 ## Documentation
 
