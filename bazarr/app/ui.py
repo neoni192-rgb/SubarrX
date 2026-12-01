@@ -197,7 +197,7 @@ def approve_refused_host():
     if not code or not verify_approval_code(code):
         _record_failed_attempt(address)
         return host_page(host, message='Wrong or missing approval code. Use the most recent '
-                                       'approval-code line printed to the console Bazarr+ runs '
+                                       'approval-code line printed to the console SubarrX runs '
                                        'in; it never appears in bazarr.log.'), 403
 
     existing = normalize_entries(getattr(settings.general, 'allowed_hosts', None))
@@ -551,7 +551,7 @@ def _resolve_and_validate_constrained(url_str):
     typed host:port. The bounded surface justifies allowing loopback,
     link-local, and private targets that the strict guard rejects.
 
-    Loopback supports bare-metal installs where Bazarr+ and Sonarr both
+    Loopback supports bare-metal installs where SubarrX and Sonarr both
     bind to localhost. IPv6 link-local (fe80::/10) is the default for
     every IPv6 NIC on a single-host install. IPv4 link-local
     (169.254.0.0/16) is the DHCP fallback. None of these are valid

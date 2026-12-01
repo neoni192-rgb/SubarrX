@@ -108,12 +108,12 @@ subliminal.region.configure('subzero.cache.file', expiration_time=datetime.timed
                             replace_existing_backend=True)
 subliminal.region.backend.sync()
 
-if not os.path.exists(os.path.join(args.config_dir, 'config', 'releases.txt')):
+if not os.path.exists(os.path.join(args.config_dir, 'config', 'subarrx-releases.json')):
     from app.check_update import check_releases
     check_releases(startup=True)
     logging.debug("BAZARR Created releases file")
 
-if not os.path.exists(os.path.join(args.config_dir, 'config', 'announcements.txt')):
+if not os.path.exists(os.path.join(args.config_dir, 'config', 'subarrx-announcements.json')):
     from app.announcements import get_announcements_to_file
     get_announcements_to_file(startup=True)
     logging.debug("BAZARR Created announcements file")
