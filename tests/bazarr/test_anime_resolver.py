@@ -155,3 +155,125 @@ def test_snapshot_is_immutable_and_lookup_reusable():
     replacement = load(anime(run(), aid=701))
     assert replacement.resolve(42, 2, 14).mapping.anidb_id == 701
     assert index.resolve(42, 2, 14) == before
+
+# Catalogue parts use AniList entry order, not the TVDB or AniDB number.
+def catalogue_anime(*runs, aid=700, parent=42, last=3):
+    return {**anime(*runs, aid=aid, parent=parent), "last": {"regular": last}}
+
+
+def entry(*parts, alid=123, aids=(700,), mal=(456,)):
+    return {"anilist_id": alid, "ids": {"anidb": list(aids), "mal": list(mal)},
+            "parts": list(parts)}
+
+
+def part(aid=700, **fields):
+    return {"anidb_id": aid, "kind": "regular", **fields}
+
+
+def test_catalogue_whole_entry():
+    idx = load(catalogue_anime(run()), entries=[entry(part())])
+    result = idx.resolve_catalogue(42, 2, 14)
+    assert result.status == "MAPPED"
+    assert result.mapping.anidb_episode == 2
+    assert result.catalogue.anilist_id == 123
+    assert result.catalogue.anilist_episode == 2
+    assert result.catalogue.mal_ids == (456,)
+
+
+def test_split_entry_renumbering():
+    row = catalogue_anime(run(start=13, end=15), last=15)
+    idx = load(row, entries=[entry(part(start=1, end=12), alid=111),
+                             entry(part(start=13, end=15), alid=222, mal=(888,))])
+    result = idx.resolve_catalogue(42, 2, 14)
+    assert result.catalogue.anilist_id == 222
+    assert result.catalogue.anilist_episode == 2
+    assert result.catalogue.mal_ids == (888,)
+
+
+def test_multiple_ordered_parts():
+    first = catalogue_anime(run(), aid=700)
+    second = catalogue_anime(run(targets=[{"season": 2, "episode": 16}]), aid=701)
+    idx = load(first, second, entries=[entry(part(), part(701), aids=(700, 701))])
+    assert idx.resolve_catalogue(42, 2, 17).catalogue.anilist_episode == 5
+
+
+def test_part_order_not_anidb_id_order():
+    first = catalogue_anime(run(), aid=700)
+    second = catalogue_anime(run(targets=[{"season": 2, "episode": 16}]), aid=701)
+    idx = load(first, second, entries=[entry(part(701), part(), aids=(700, 701))])
+    assert idx.resolve_catalogue(42, 2, 14).catalogue.anilist_episode == 5
+
+
+def test_disjoint_ranges_inside_entry():
+    row = catalogue_anime(run(start=4, end=6), last=6)
+    idx = load(row, entries=[entry(part(start=1, end=2), part(start=4, end=6))])
+    assert idx.resolve_catalogue(42, 2, 14).catalogue.anilist_episode == 4
+
+
+def test_catalogue_overlap_is_ambiguous():
+    idx = load(catalogue_anime(run()), entries=[entry(part()), entry(part(), alid=124)])
+    assert idx.resolve_catalogue(42, 2, 14).status == "AMBIGUOUS"
+
+
+def test_repeated_part_is_ambiguous():
+    idx = load(catalogue_anime(run()), entries=[entry(part(), part())])
+    assert idx.resolve_catalogue(42, 2, 14).status == "AMBIGUOUS"
+
+
+def test_unknown_entry_competes():
+    idx = load(catalogue_anime(run()), entries=[entry(part()), entry(alid=124)])
+    assert idx.resolve_catalogue(42, 2, 14).reason == "unknown_catalogue_part"
+
+
+def test_combined_part_not_single_episode():
+    idx = load(catalogue_anime(run()), entries=[entry(part(combined=True))])
+    assert idx.resolve_catalogue(42, 2, 14).status == "UNSUPPORTED"
+
+
+def test_unknown_length_prevents_later_offset():
+    first = anime(aid=701)
+    second = catalogue_anime(run())
+    idx = load(first, second, entries=[entry(part(701), part(), aids=(700, 701))])
+    assert idx.resolve_catalogue(42, 2, 14).status == "UNSUPPORTED"
+
+
+def test_catalogue_preserves_missing_mal_id():
+    idx = load(catalogue_anime(run()), entries=[entry(part(), mal=())])
+    assert idx.resolve_catalogue(42, 2, 14).catalogue.mal_ids == ()
+
+
+def test_catalogue_does_not_invent_unique_mal_id():
+    idx = load(catalogue_anime(run()), entries=[entry(part(), mal=(456, 457))])
+    assert idx.resolve_catalogue(42, 2, 14).catalogue.mal_ids == (456, 457)
+
+
+def test_no_catalogue_entry():
+    idx = load(catalogue_anime(run()))
+    result = idx.resolve_catalogue(42, 2, 14)
+    assert result.status == "NOT_FOUND"
+    assert result.mapping is not None
+    assert result.catalogue is None
+
+
+def test_default_placement_cannot_be_promoted():
+    idx = load(catalogue_anime(run(targets=[{"season": 2, "episode": 13, "default": True}])),
+               entries=[entry(part())])
+    result = idx.resolve_catalogue(42, 2, 14)
+    assert result.status == "AMBIGUOUS"
+    assert result.mapping is None
+    assert result.catalogue is None
+
+
+@pytest.mark.parametrize("entries", [
+    [entry(part(start=1))],
+    [entry(part(start=1, end=4))],
+    [entry(part(701))],
+    [entry(part(), aids=(701,))],
+    [entry(part(combined=True, start=1, end=2))],
+    [entry(part(combined=False))],
+    [entry(part()), entry(part())],
+    [entry(part(), mal=(456, 456))],
+])
+def test_invalid_catalogue_shape(entries):
+    with pytest.raises(ValueError):
+        load(catalogue_anime(run()), entries=entries)

@@ -1,6 +1,6 @@
 # SubarrX / ANSI2 integration - design gate
 
-Status: FIRST IMPLEMENTATION, refreshed against RC6 on 2026-12-01. Offline resolver only; no runtime enablement or deployment.
+Status: CATALOGUE RESOLVER IMPLEMENTATION, refreshed against RC6 on 2026-12-01. Offline resolver only; no runtime enablement or deployment.
 
 ## Reviewed baselines
 
@@ -51,10 +51,18 @@ No production changes in this PR. The initial resolver is a pure, provider-indep
 - `bazarr/anime/resolver.py` reads an explicitly SHA256-pinned animap v2 byte snapshot, checks the supported shape and placement fields, and indexes compact runs by TVDB series and season. It does not expand ranges into a row per episode. It can be reused for all lookups against that snapshot.
 - Reference schema: https://github.com/cplieger/animap/blob/v2026.11.16/docs/schema.md . The reviewed release asset is v2026.11.16, SHA256 ae5e38e83c5b8261c239093c3223ed2d366967c56e5d3c48947d6a1285591447. The downloaded bytes match GitHub's published digest; Sigstore signature validation is not yet performed. No dataset is bundled or redistributed.
 - Only one stated regular AniDB placement can produce MAPPED. A default is a season hint, not an episode assertion, and conservatively blocks automatic placement throughout that TVDB season. Multiple competing placements, multiple run targets, specials and conflicting optional TVDB episode IDs are not resolved. NOT_FOUND only means no stated placement in this snapshot.
-- MAPPED means a unique placement in the supplied dataset, not verified ANSI catalogue identity or download authorization. The current module does not resolve AniList parts or MAL, fetch or refresh metadata, persist a cache, modify Sonarr refiners or pass new fields to provider workers. Those are subsequent integration steps.
+- MAPPED means a unique placement in the supplied dataset, not verified ANSI catalogue identity or download authorization. The module now also resolves AniList catalogue parts and associated MAL IDs. It does not fetch or refresh metadata, persist a cache, modify Sonarr refiners or pass new fields to provider workers. Those are subsequent integration steps.
 
 ### Read-only library coverage, 2026-12-01
 
 Against the SHA-pinned v2026.11.16 release: 33/33 focused resolver tests passed. The index loaded all 16,326 anime rows, yielding 14,094 stated target runs across 5,913 series/season keys and 4,395 default-season keys. A read-only join of Sonarr anime rows by local series and owner identity produced 8,128 episodes across 365 distinct TVDB series: 4,429 MAPPED, 3,575 ambiguous default placements, 4 ambiguous multiple placements, 40 NOT_FOUND and 80 unsupported special-season episodes. 213 series have at least one mapped episode; 148 have all their current episodes mapped. The local warm-index lookup loop took 0.0398 seconds; this is not end-to-end search performance. No provider search or download, production write, or runtime activation was performed.
 
 The principal unresolved coverage gap is default-only season evidence. Do not treat default placement as a stated episode mapping. Additional independently corroborated episode-level identity is required before extending coverage.
+
+### Catalogue episode resolution, 2026-12-01
+
+- The shared index includes AniList entry parts in their declared order and associated MAL IDs. Whole-anime parts use the stated last episode; ranged parts calculate the entry-relative episode; multiple consecutive parts accumulate their lengths. Combined parts, unknown lengths, overlapping candidates and entries with unknown parts do not produce an automatic single-episode catalogue mapping. MAL IDs are associated catalogue identities, not independently verified MAL episode numbers.
+- Live ANSI2 page observations for entries 6524 and 6526 showed dedicated header links to MAL and AniList. The matching animap entries are AL207191/MAL63409/AID19876/TVDB473460 and AL178083/MAL59088/AID18693/TVDB393478. The catalogue links do not establish the TVDB episode placement. Both examples remain default-season ambiguous in the current snapshot. HTML parsing and download revalidation belong to the separate ANSI2 provider repository.
+- 55/55 focused tests passed, including the previous 33 tests and 22 new cases. On the same pinned v2026.11.16 snapshot, a fresh read-only library query contained 8,129 episodes across 365 TVDB series: 4,393 single catalogue mappings (each has one MAL ID), 3,576 default-season ambiguous, 36 unknown catalogue parts, 4 multiple placements, 40 NOT_FOUND, 80 unsupported special-season episodes. 212 series have some mapped episodes and 147 have all current episodes mapped. The local warm lookup loop took 0.095 seconds; snapshot construction took 2.579 seconds. These are local observations, not end-to-end search performance. No production writes, provider changes, network refresh or activation.
+
+Next: investigate the default-season coverage gap with episode-level evidence and source provenance; do not convert catalogue links into TVDB episode assertions.

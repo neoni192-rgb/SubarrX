@@ -1,6 +1,6 @@
 """Indexed, provider-independent episode placement from a pinned animap v2 snapshot.
 
-Only stated regular TVDB -> AniDB placements are resolved here. The result
+Stated regular TVDB -> AniDB placements and catalogue entry parts are resolved here. The result
 does not identify a subtitle catalogue entry or authorize a download.
 """
 from collections import defaultdict
@@ -81,6 +81,102 @@ class EpisodeResolution:
 
 
 @dataclass(frozen=True, slots=True)
+class CatalogueEpisode:
+    """AniList entry position and associated MAL IDs, not MAL episode proof."""
+
+    anilist_id: int
+    anilist_episode: int
+    mal_ids: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogueResolution:
+    status: str
+    reason: str
+    dataset_sha256: str
+    mapping: EpisodeMapping | None = None
+    catalogue: CatalogueEpisode | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _CataloguePart:
+    anilist_id: int
+    mal_ids: tuple[int, ...]
+    kind: str
+    start: int
+    end: int
+    offset: int | None
+    combined: bool
+
+
+def _catalogue_ids(row, key):
+    values = tuple(_integer(v) for v in _list(row.get(key, [])))
+    if len(set(values)) != len(values):
+        raise ValueError("Duplicate catalogue ID")
+    return values
+
+
+def _catalogue_index(entries, anime_last):
+    parts = defaultdict(list)
+    unknown = set()
+    seen = set()
+    for entry in entries:
+        entry = _dict(entry)
+        alid = _integer(entry.get("anilist_id"))
+        if alid in seen:
+            raise ValueError("Duplicate AniList entry")
+        seen.add(alid)
+        ids = _dict(entry.get("ids", {}))
+        aids = _catalogue_ids(ids, "anidb")
+        mal_ids = _catalogue_ids(ids, "mal")
+        entry_parts = _list(entry.get("parts", []))
+        if not entry_parts:
+            unknown.update(aids)
+            continue
+        part_aids = set()
+        offset = 0
+        for part in entry_parts:
+            part = _dict(part)
+            aid = _integer(part.get("anidb_id"))
+            part_aids.add(aid)
+            if aid not in anime_last:
+                raise ValueError("Catalogue part references unknown AniDB row")
+            kind = part.get("kind")
+            if not isinstance(kind, str) or kind not in KINDS:
+                raise ValueError("Unsupported catalogue part kind")
+            combined = part.get("combined", False)
+            if "combined" in part and combined is not True:
+                raise ValueError("Invalid catalogue combined flag")
+            if ("start" in part) != ("end" in part):
+                raise ValueError("Incomplete catalogue part range")
+            highest = anime_last[aid].get(kind)
+            if "start" in part:
+                if combined or highest is None:
+                    raise ValueError("Invalid ranged catalogue part")
+                start = _integer(part["start"], high=highest)
+                end = _integer(part["end"], low=start, high=highest)
+            else:
+                start, end = 1, highest
+            if combined and kind != "regular":
+                raise ValueError("Combined part must be regular")
+            if end is None:
+                # Unknown length: later offsets cannot be determined either.
+                unknown.add(aid)
+                offset = None
+                continue
+            parts[aid].append(_CataloguePart(alid, mal_ids, kind, start, end,
+                                             offset, combined))
+            if offset is not None:
+                offset += 1 if combined else end - start + 1
+                if offset > MAX_NUMBER:
+                    raise ValueError("Catalogue entry exceeds episode bound")
+        if part_aids != set(aids):
+            raise ValueError("Catalogue part IDs disagree with entry IDs")
+    return (MappingProxyType({key: tuple(value) for key, value in parts.items()}),
+            frozenset(unknown))
+
+
+@dataclass(frozen=True, slots=True)
 class _Placement:
     anidb_id: int
     kind: str
@@ -104,6 +200,8 @@ class AnimeEpisodeIndex:
     dataset_sha256: str
     _placements: Mapping[tuple[int, int], tuple[_Placement, ...]]
     _default_seasons: frozenset[tuple[int, int]]
+    _catalogue_parts: Mapping[int, tuple[_CataloguePart, ...]]
+    _unknown_catalogue_anime: frozenset[int]
 
     @classmethod
     def from_bytes(cls, raw: bytes, expected_sha256: str):
@@ -125,12 +223,16 @@ class AnimeEpisodeIndex:
         placements = defaultdict(list)
         defaults = set()
         anime_ids = set()
+        anime_last = {}
         for anime in _list(data.get("anime")):
             anime = _dict(anime)
             aid = _integer(anime.get("anidb_id"))
             if aid in anime_ids:
                 raise ValueError("Duplicate AniDB anime row")
             anime_ids.add(aid)
+            anime_last[aid] = {kind: _integer(value, high=MAX_NUMBER)
+                               for kind, value in _dict(anime.get("last", {})).items()
+                               if kind in KINDS}
             parent = _integer(anime["tvdb_id"]) if "tvdb_id" in anime else None
             previous_end = {}
             for run in _list(anime.get("episodes", [])):
@@ -164,9 +266,10 @@ class AnimeEpisodeIndex:
                         continue
                     placements[key].append(_Placement(aid, kind, start, first, span,
                                                       anidb_ids, tvdb_ids, len(targets) != 1))
+        catalogue_parts, unknown_catalogue = _catalogue_index(data["entries"], anime_last)
         return cls(expected_sha256,
                    MappingProxyType({key: tuple(value) for key, value in placements.items()}),
-                   frozenset(defaults))
+                   frozenset(defaults), catalogue_parts, unknown_catalogue)
 
     def resolve(self, tvdb_series_id: int, season: int, episode: int, *,
                 tvdb_episode_id: int | None = None) -> EpisodeResolution:
@@ -205,3 +308,36 @@ class AnimeEpisodeIndex:
                                  p.anidb_id, p.anidb_start + offset,
                                  p.anidb_ids[offset] if p.anidb_ids else None)
         return result("MAPPED", "single_stated_regular_placement", mapping)
+
+    def resolve_catalogue(self, tvdb_series_id: int, season: int, episode: int, *,
+                          tvdb_episode_id: int | None = None) -> CatalogueResolution:
+        """Resolve a single AniList entry episode and its associated MAL IDs.
+
+        A MAL ID links an entry, but does not independently establish MAL
+        numbering. Default TVDB placement and ambiguous or combined catalogue
+        parts never become a single-episode catalogue result.
+        """
+        base = self.resolve(tvdb_series_id, season, episode,
+                            tvdb_episode_id=tvdb_episode_id)
+
+        def result(status, reason, catalogue=None):
+            return CatalogueResolution(status, reason, self.dataset_sha256,
+                                       base.mapping, catalogue)
+
+        if base.mapping is None:
+            return result(base.status, base.reason)
+        m = base.mapping
+        if m.anidb_id in self._unknown_catalogue_anime:
+            return result("AMBIGUOUS", "unknown_catalogue_part")
+        matches = [p for p in self._catalogue_parts.get(m.anidb_id, ())
+                   if p.kind == "regular" and p.start <= m.anidb_episode <= p.end]
+        if not matches:
+            return result("NOT_FOUND", "no_catalogue_part")
+        if len(matches) != 1:
+            return result("AMBIGUOUS", "multiple_catalogue_parts")
+        p = matches[0]
+        if p.combined or p.offset is None:
+            return result("UNSUPPORTED", "combined_or_unknown_catalogue_position")
+        return result("MAPPED", "single_catalogue_part",
+                      CatalogueEpisode(p.anilist_id, p.offset + m.anidb_episode - p.start + 1,
+                                       p.mal_ids))
