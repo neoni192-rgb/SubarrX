@@ -1,6 +1,8 @@
 sympy
 vcrpy>=8.3.0
-pytest
+# pytest 9.2.0 monkeypatch undo deletes dynamic Dynaconf DynaBox settings.
+# Keep the verified version until the compatibility issue is resolved.
+pytest==9.0.2
 pytest-asyncio>=1.4.0
 pytest-cov
 pytest-vcr
