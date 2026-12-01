@@ -92,7 +92,15 @@ The repository's inherited Compose, marketplace packages, installer and website 
 
 ### Existing Bazarr or Bazarr+ installations
 
-Back up the complete configuration and database before changing images. Use a matching reviewed build and retain a rollback image. Do not assume compatibility with newer upstream releases or backward-compatible database changes. Review [upstream migration guidance](https://lavx.github.io/bazarr/guides/migration.html) as background, not as a SubarrX-specific migration guarantee.
+SubarrX is currently available as a local release candidate. Migration compatibility depends on the source version and database schema; a direct upgrade from every Bazarr or Bazarr+ release is not guaranteed.
+
+1. Build the matching SubarrX candidate using the [local release instructions](release/README.md).
+2. Stop the existing subtitle-management container. Back up its complete configuration, database (including any separately mounted database volume or external PostgreSQL database), and Compose file. Verify the backup and retain the previous image.
+3. Change only the image reference to the reviewed local SubarrX tag. Keep the existing configuration and media mounts, and start the service using `docker compose up -d --no-deps --pull never <service>` with your actual Compose service name.
+4. Verify startup, the displayed package version, database integrity, library counts, integrations and provider settings before resuming normal operation.
+5. If verification fails, stop SubarrX and restore the previous Compose configuration and image. Restore the matching pre-upgrade data backup if the database or configuration has changed incompatibly. Do not assume database downgrades are safe.
+
+No public SubarrX installer or universal migration guarantee is available yet.
 
 ## Development
 
