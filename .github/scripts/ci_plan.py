@@ -11,12 +11,11 @@ Every job in .github/workflows/ci.yml that runs tests waits on this script's
 - `docs`: "true" when a pull request touches documentation, or one of the
   documents a test reads, which starts the docs job.
 - `python`: the JSON list of Python versions the backend jobs run on. A pull
-  request into anything but master gets one version, the one the Docker image
+  request into anything but main/master gets one version, the one the Docker image
   ships, because that is the interpreter users run. Everything else gets the
-  full matrix: pushes to development and master, the release pull request into
-  master, the weekly schedule and a manual run.
+  full matrix: pushes to develop/main or legacy branches, release pull requests, the weekly schedule and a manual run.
 - `hero`: "true" when the change touches what the Release hero job builds
-  from, and on the release pull request into master, the weekly schedule and
+  from, and on release pull requests, the weekly schedule and
   a manual run. That job type-checks scripts/release/hero and renders one
   still of it.
 
@@ -127,7 +126,7 @@ def plan(event: str, base_ref: str, changed, image_python: str = None) -> dict:
 
     one_version = (
         event == "pull_request"
-        and base_ref != "master"
+        and base_ref not in ("main", "master")
         and image_python in FULL_MATRIX
     )
     return {
@@ -139,7 +138,7 @@ def plan(event: str, base_ref: str, changed, image_python: str = None) -> dict:
         "hero": (
             not files
             or event in ("schedule", "workflow_dispatch")
-            or (event == "pull_request" and base_ref == "master")
+            or (event == "pull_request" and base_ref in ("main", "master"))
             or any(touches_hero(path) for path in files)
         ),
     }

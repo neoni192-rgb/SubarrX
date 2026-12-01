@@ -1,9 +1,9 @@
 name: Neoni Quick Scan
 on:
   push:
-    branches: [neoni/perf-003-quick-scan, neoni/rc1-blocker-remediation, neoni/rc3-scan-stability, neoni/development]
+    branches: [main, develop, neoni/perf-003-quick-scan, neoni/rc1-blocker-remediation, neoni/rc3-scan-stability, neoni/development]
   pull_request:
-    branches: [neoni/perf-002-benchmark, neoni/subarrx-branding, neoni/rc1-blocker-remediation, neoni/development]
+    branches: [main, develop, neoni/perf-002-benchmark, neoni/subarrx-branding, neoni/rc1-blocker-remediation, neoni/development]
     paths:
       - bazarr/utilities/video_analyzer.py
       - bazarr/subtitles/indexer/series.py
