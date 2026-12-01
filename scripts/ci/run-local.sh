@@ -4,7 +4,7 @@
 # Mirrors .github/workflows/ci.yml for a pull request into development: the
 # frontend build, checks, unit tests and coverage floor; ruff and every backend
 # pytest group, with the isolation files each in their own process; the
-# application startup check; and the docs checks against origin/development.
+# application startup check; and the docs checks against origin/develop.
 # The Release hero job runs too when the change touches what it builds from.
 # The suites are read out of ci.yml, so nothing here lists a test file.
 #
@@ -169,7 +169,9 @@ else
     echo "--frontend-only reads ci.yml and needs PyYAML for python3" >&2; exit 1; }
 fi
 
-if git -C "$ROOT" rev-parse --verify -q origin/development >/dev/null; then
+if git -C "$ROOT" rev-parse --verify -q origin/develop >/dev/null; then
+  ARGS+=(--docs-base origin/develop)
+elif git -C "$ROOT" rev-parse --verify -q origin/development >/dev/null; then
   ARGS+=(--docs-base origin/development)
 else
   ARGS+=(--docs-base HEAD)

@@ -99,7 +99,7 @@ function settle(jobId: number, job: JobRecord | undefined) {
 }
 
 export const UNKNOWN_JOB_OUTCOME =
-  "Bazarr+ no longer reports this job, so whether it worked is not known.";
+  "SubarrX no longer reports this job, so whether it worked is not known.";
 
 function settleUnknown(jobId: number) {
   const list = waiters.get(jobId);

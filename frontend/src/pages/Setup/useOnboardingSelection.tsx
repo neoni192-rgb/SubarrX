@@ -204,7 +204,7 @@ const OnboardingSelectionContext =
  * It cannot live in the picker: the picker is exactly the screen a reader
  * reaches by pressing Back out of the segment it generates, and step-local
  * state is gone by the time they get there. It is mirrored to localStorage for
- * the same reason the intent is, because the providers step restarts Bazarr+
+ * the same reason the intent is, because the providers step restarts SubarrX
  * and the wizard resumes through a hard redirect.
  */
 export const OnboardingSelectionProvider: FunctionComponent<

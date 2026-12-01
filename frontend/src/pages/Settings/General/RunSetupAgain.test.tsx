@@ -140,7 +140,7 @@ describe("RunSetupAgain", () => {
     customRender(<OnboardingWizardView />);
 
     expect(
-      await screen.findByRole("heading", { name: /welcome to bazarr/i }),
+      await screen.findByRole("heading", { name: /welcome to subarrx/i }),
     ).toBeInTheDocument();
     // The install served from the root still has its own.
     expect(localStorage.getItem("bazarr.onboarding.step")).toBe("sonarr");

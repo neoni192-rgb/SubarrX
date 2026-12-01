@@ -96,7 +96,7 @@ export default function MediaServerSection({
             target="_blank"
             rel="noreferrer"
           >
-            Read the media servers guide
+            Read the upstream media servers guide
           </Anchor>
           .
         </Text>

@@ -98,7 +98,7 @@ async def test_spa_routes_do_not_boot_app_while_backend_is_starting(monkeypatch,
     response = await handler(request)
 
     assert response.status == 503
-    assert "Bazarr+ is starting up" in response.text
+    assert "SubarrX is starting up" in response.text
     assert "window.Bazarr" not in response.text
     assert "/assets/app.js" not in response.text
 

@@ -1,1 +1,1 @@
-export const GithubRepoRoot = "https://github.com/LavX/bazarr";
+export const GithubRepoRoot = "https://github.com/neoni192-rgb/SubarrX";

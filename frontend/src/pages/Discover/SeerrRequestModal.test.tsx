@@ -69,7 +69,7 @@ describe("SeerrRequestModal", () => {
         onSubmit={vi.fn()}
       />,
     );
-    const ownedLegend = screen.getByText("In your Bazarr+ library");
+    const ownedLegend = screen.getByText("In your SubarrX library");
     const openLegend = screen.getByText("Available to request");
     // A <Text> renders as <p> by default: nesting one inside a <legend> is
     // invalid HTML, so both labels must render as inline spans instead.
@@ -78,7 +78,7 @@ describe("SeerrRequestModal", () => {
     // A <fieldset> with a <legend> carries the implicit "group" role, named
     // by its legend, so both groups are reachable without raw node access.
     const groups = [
-      screen.getByRole("group", { name: "In your Bazarr+ library" }),
+      screen.getByRole("group", { name: "In your SubarrX library" }),
       screen.getByRole("group", { name: "Available to request" }),
     ];
     groups.forEach((group) => {
@@ -125,7 +125,7 @@ describe("SeerrRequestModal", () => {
     // No invented per-season 4K state: the seasons UI does not render at all.
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(screen.queryByText("Available to request")).toBeNull();
-    expect(screen.queryByText("In your Bazarr+ library")).toBeNull();
+    expect(screen.queryByText("In your SubarrX library")).toBeNull();
     await userEvent.click(
       screen.getByRole("button", { name: "Request all seasons" }),
     );

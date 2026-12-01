@@ -54,12 +54,7 @@ export default function AppControls({
         </Menu.Target>
       </Tooltip>
       <Menu.Dropdown>
-        <Menu.Label>
-          Bazarr+{" "}
-          {status?.bazarr_version && status.bazarr_version !== "unknown"
-            ? status.bazarr_version
-            : ""}
-        </Menu.Label>
+        <Menu.Label>{status?.package_version || "SubarrX"}</Menu.Label>
         <Menu.Item
           leftSection={<FontAwesomeIcon icon={dark ? faSun : faMoon} />}
           onClick={() => toggleColorScheme()}

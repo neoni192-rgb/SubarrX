@@ -71,7 +71,7 @@ function describeSaveError(reason: unknown): string {
   if (reason instanceof Error && reason.message) {
     return reason.message;
   }
-  return "Bazarr+ did not save the providers. It may still be restarting; wait a moment and try again.";
+  return "SubarrX did not save the providers. It may still be restarting; wait a moment and try again.";
 }
 
 function isBlank(value: unknown): boolean {
@@ -81,7 +81,7 @@ function isBlank(value: unknown): boolean {
   return typeof value === "string" && value.trim().length === 0;
 }
 
-// What Bazarr+ already holds for this provider field. A provider configured
+// What SubarrX already holds for this provider field. A provider configured
 // before the wizard ran (or on an earlier pass through it) must not be
 // reported as missing a credential it has.
 function storedValue(
@@ -216,7 +216,7 @@ export interface ProviderConfigureStageProps {
  * Continue is hard-gated until at least one provider is enabled, then persists
  * the enabled set plus each provider's per-field settings.
  *
- * The toggles start from the enabled providers Bazarr+ already has, rather than
+ * The toggles start from the enabled providers SubarrX already has, rather than
  * from an empty set. "Install recommended" enables its providers as it installs
  * them, so this screen is where that has to show up, or the reader is asked to
  * answer the same question twice; and because Continue writes the whole list,
@@ -427,7 +427,7 @@ const ProviderConfigureStage: FC<ProviderConfigureStageProps> = ({
       aside={
         <Stack gap={4}>
           <Text c="dimmed" size="sm">
-            Until you enable a provider, Bazarr+ has nothing to search. You can
+            Until you enable a provider, SubarrX has nothing to search. You can
             do this from the Subtitle Hub whenever you like.
           </Text>
           <Text size="xs" c="dimmed">

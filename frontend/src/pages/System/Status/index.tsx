@@ -22,7 +22,6 @@ import {
 import { useDocumentTitle } from "@mantine/hooks";
 import { IconDefinition } from "@fortawesome/fontawesome-common-types";
 import {
-  faDiscord,
   faFontAwesome,
   faGithub,
   faWikipediaW,
@@ -279,7 +278,7 @@ const SystemStatusView: FunctionComponent = () => {
           <Space />
         </Stack>
         <InfoContainer title="About">
-          <Row title="Bazarr Version">
+          <Row title="Compatibility Version">
             <Group gap="sm">
               {status?.bazarr_version}
               {showWhatsNew && (
@@ -296,7 +295,7 @@ const SystemStatusView: FunctionComponent = () => {
             </Row>
           )}
           {status?.package_version !== "" && (
-            <Row title="Last Released Package">{status?.package_version}</Row>
+            <Row title="SubarrX Package">{status?.package_version}</Row>
           )}
           {/* Every integration row is conditional, on the rule Sportarr has
               used since sports landed: the product's master toggle is on and
@@ -329,8 +328,8 @@ const SystemStatusView: FunctionComponent = () => {
           <Row title="Python Version">{status?.python_version}</Row>
           <Row title="Database Engine">{status?.database_engine}</Row>
           <Row title="Database Version">{status?.database_migration}</Row>
-          <Row title="Bazarr Directory">{status?.bazarr_directory}</Row>
-          <Row title="Bazarr Config Directory">
+          <Row title="Application Directory">{status?.bazarr_directory}</Row>
+          <Row title="Configuration Directory">
             {status?.bazarr_config_directory}
           </Row>
           <Row title="Uptime">{uptime}</Row>
@@ -338,13 +337,13 @@ const SystemStatusView: FunctionComponent = () => {
         </InfoContainer>
         <InfoContainer title="More Info">
           <Row title="Home Page">
-            <Label icon={faPaperPlane} link="https://lavx.github.io/bazarr">
-              Bazarr+ Website
+            <Label icon={faPaperPlane} link={`${GithubRepoRoot}#readme`}>
+              SubarrX documentation
             </Label>
           </Row>
           <Row title="Source">
             <Label icon={faGithub} link={GithubRepoRoot}>
-              Bazarr+ on GitHub
+              SubarrX on GitHub
             </Label>
           </Row>
           <Row title="Wiki">
@@ -352,7 +351,7 @@ const SystemStatusView: FunctionComponent = () => {
               icon={faWikipediaW}
               link="https://lavx.github.io/bazarr/guides/"
             >
-              Bazarr+ Wiki
+              Upstream Bazarr+ guides
             </Label>
           </Row>
           <Row title="API documentation">
@@ -360,9 +359,9 @@ const SystemStatusView: FunctionComponent = () => {
               Swagger UI
             </Label>
           </Row>
-          <Row title="Community">
-            <Label icon={faDiscord} link="https://discord.gg/fpp5JXmB8f">
-              Bazarr+ on Discord
+          <Row title="Support">
+            <Label icon={faGithub} link={`${GithubRepoRoot}/issues`}>
+              SubarrX issues
             </Label>
           </Row>
         </InfoContainer>

@@ -440,3 +440,37 @@ def test_a_rebuilt_class_keeps_the_worker_error_with_its_fields(response_worker)
     assert isinstance(cause, WorkerError)
     assert cause.remote_traceback == "plugin fixture frame"
     assert cause.remote_errno is None
+
+
+@pytest.mark.parametrize(
+    "provider, remote_name, message, rejected",
+    [
+        ("animesubinfo", "ValueError", "animesubinfo archive contains no supported subtitle files", True),
+        ("examplehub", "SubtitleCandidateRejected", "fixture archive rejected", True),
+        ("examplehub", "ValueError", "animesubinfo archive contains no supported subtitle files", False),
+        ("animesubinfo", "ValueError", "different provider defect", False),
+        ("animesubinfo", "RuntimeError", "animesubinfo archive contains no supported subtitle files", False),
+    ],
+)
+def test_download_candidate_rejection_crosses_worker_boundary(
+    error_worker, provider, remote_name, message, rejected,
+):
+    from types import SimpleNamespace
+    from babelfish import Language
+    from provider_hub.registry import HubProxyProvider
+    from subliminal_patch.exceptions import SubtitleCandidateRejected
+
+    proxy = HubProxyProvider(
+        worker_client=error_worker, failure=remote_name, message=message
+    )
+    proxy.provider_name = provider
+    subtitle = SimpleNamespace(provider_payload={}, language=Language("pol"))
+    expected = SubtitleCandidateRejected if rejected else WorkerError
+    with pytest.raises(expected) as raised:
+        proxy.download_subtitle(subtitle)
+    remote_error = raised.value.__cause__ if rejected else raised.value
+    assert isinstance(remote_error, WorkerError)
+    assert remote_error.code == "provider"
+    assert remote_error.remote_class_name == remote_name
+    assert str(remote_error) == message
+    assert error_worker.request("health", timeout=5).payload == {"initialized": True}

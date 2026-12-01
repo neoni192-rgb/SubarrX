@@ -103,13 +103,13 @@ describe("the providers step is not a dead end", () => {
     ).toBeInTheDocument();
     // The consequence, where the reader is, rather than a disabled button.
     expect(
-      screen.getByText(/bazarr\+ has nothing to search/i),
+      screen.getByText(/subarrx has nothing to search/i),
     ).toBeInTheDocument();
   });
 
   it("takes the skip away while an install is running", async () => {
     // Skipping mid-run leaves the installs finishing into a component nobody
-    // renders, restarts Bazarr+ under a reader who has moved on, and arms the
+    // renders, restarts SubarrX under a reader who has moved on, and arms the
     // health poll after its own cleanup has gone.
     let settle: (() => void) | undefined;
     mutateAsync.mockImplementation(
@@ -139,7 +139,7 @@ describe("the providers step is not a dead end", () => {
 
   it("does not offer to leave setup while the install runs", async () => {
     // Leaving ends the wizard, which unmounts the step: the run carries on
-    // into nothing and restarts Bazarr+ at a reader who is already elsewhere.
+    // into nothing and restarts SubarrX at a reader who is already elsewhere.
     let settle: (() => void) | undefined;
     mutateAsync.mockImplementation(
       () =>

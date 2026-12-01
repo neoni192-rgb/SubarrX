@@ -29,10 +29,10 @@ Plan decides three things:
   by a test, so they count as code, and so does anything under `tests/`,
   `bazarr/`, `custom_libs/`, `migrations/` and `frontend/src/`, and every
   `.py` file.
-- **Python versions.** A pull request into development, or into any branch but
-  master, runs the backend on the version the Docker image ships. A push to
-  development or master, the release pull request into master, the weekly
-  schedule (which GitHub runs on master, the default branch) and a manual run
+- **Python versions.** A pull request into develop, or into any branch except
+  main/master, runs the backend on the version the Docker image ships. A push to
+  develop/main or the legacy integration branches, a release pull request, the weekly
+  schedule (which GitHub runs on main, the default branch) and a manual run
   use 3.12, 3.13 and 3.14, with the same jobs and steps on each.
 - **The Docs job** runs when a pull request touches documentation, or one of
   the documents a test reads, and checks those as well.
@@ -40,10 +40,10 @@ Plan decides three things:
 When Plan cannot read the change, it runs everything.
 
 A pull request's superseded runs are cancelled when a new commit lands, and so
-are superseded development runs. Runs on master are never cancelled.
+are superseded develop runs. Runs on main/master are never cancelled.
 
-CodeQL is GitHub's default setup, not a file in this repository. It runs on the
-pull request into master and on master itself, and takes about two minutes.
+CodeQL default setup, if enabled, is configured in the repository settings rather
+than in this workflow.
 
 ## Adding a test file
 

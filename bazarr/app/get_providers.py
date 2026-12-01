@@ -190,6 +190,7 @@ throttle_count = {}
 # of the table and its persistence, not only the write. It is reentrant because
 # those pairs call set_throttled_providers(), which takes it again.
 _THROTTLE_LOCK = threading.RLock()
+_logged_throttle_skips = {}
 
 # Remote exception names the worker transport carries when a provider raised a
 # timeout. The envelope keeps the class name but not the class, so a search
@@ -311,6 +312,19 @@ def get_provider_language_hook(settings_=None):
     return provider_language_hook
 
 
+def _log_throttle_skip(provider, reason, until):
+    # Keep the first INFO for each cooldown visible. Subsequent selections
+    # are not new failures and can be numerous during a library-wide search.
+    with _THROTTLE_LOCK:
+        key = (reason, until)
+        first = _logged_throttle_skips.get(provider) != key
+        if first:
+            _logged_throttle_skips[provider] = key
+    log = logging.info if first else logging.debug
+    log("Not using %s until %s, because of: %s", provider,
+        until.strftime("%y/%m/%d %H:%M"), reason)
+
+
 def get_providers():
     _ensure_provider_hub_registered()
     providers_list = []
@@ -327,11 +341,7 @@ def get_providers():
         if reason:
             now = datetime.datetime.now()
             if now < until:
-                # INFO rather than DEBUG: a provider being skipped until a later
-                # hour is a decision about what the reader gets, and it is the
-                # line a report about a provider that "does nothing" needs.
-                logging.info("Not using %s until %s, because of: %s", provider,
-                             until.strftime("%y/%m/%d %H:%M"), reason)
+                _log_throttle_skip(provider, reason, until)
                 providers_list.remove(provider)
             else:
                 # Decide again with the lock held. The read above is a snapshot,
@@ -341,8 +351,7 @@ def get_providers():
                 with _THROTTLE_LOCK:
                     reason, until, throttle_desc = tp.get(provider, (None, None, None))
                     if reason and until and datetime.datetime.now() < until:
-                        logging.info("Not using %s until %s, because of: %s", provider,
-                                     until.strftime("%y/%m/%d %H:%M"), reason)
+                        _log_throttle_skip(provider, reason, until)
                         providers_list.remove(provider)
                     elif reason:
                         logging.info("Using %s again after %s, (disabled because: %s)", provider,
@@ -1097,6 +1106,10 @@ def set_throttled_providers(data):
     # records from inside its provider futures, so both races are now reachable
     # from a single search.
     with _THROTTLE_LOCK:
+        for provider in list(_logged_throttle_skips):
+            current = data.get(provider)
+            if current is None or current[:2] != _logged_throttle_skips[provider]:
+                _logged_throttle_skips.pop(provider, None)
         serializable = {}
         for name, val in data.items():
             cls_name, throttle_until, description = val

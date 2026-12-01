@@ -138,7 +138,7 @@ const KindSection: FunctionComponent<KindSectionProps> = ({
     <Section header={meta.label}>
       <Group justify="space-between" align="center">
         <Text size="sm" c="dimmed">
-          {meta.label} servers whose {meta.media} Bazarr+ manages subtitles for.
+          {meta.label} servers whose {meta.media} SubarrX manages subtitles for.
         </Text>
         <Button
           type="button"
@@ -269,7 +269,7 @@ const SettingsConnectionsView: FunctionComponent = () => {
               ...conflict,
               message: getArrInstanceErrorMessage(
                 error,
-                "Bazarr+ could not delete this instance.",
+                "SubarrX could not delete this instance.",
               ),
             });
           }
@@ -429,8 +429,8 @@ const SettingsConnectionsView: FunctionComponent = () => {
               </Text>{" "}
               ({kindLabel}){" "}
               {ownedLibrary?.last_of_kind
-                ? `together with every ${kindLabel} record Bazarr+ holds:`
-                : "together with everything Bazarr+ synced from it:"}
+                ? `together with every ${kindLabel} record SubarrX holds:`
+                : "together with everything SubarrX synced from it:"}
             </Text>
             <List size="sm">
               {libraryItems(libraryStep).map((item) => (
@@ -438,7 +438,7 @@ const SettingsConnectionsView: FunctionComponent = () => {
               ))}
             </List>
             <Text size="sm">
-              {`These are removed from the Bazarr+ database only. Video and subtitle files on disk are not touched, and nothing changes in ${kindLabel} itself.`}
+              {`These are removed from the SubarrX database only. Video and subtitle files on disk are not touched, and nothing changes in ${kindLabel} itself.`}
             </Text>
             {ownedLibrary?.last_of_kind && (
               <Text size="sm">{switchOffNote}</Text>
@@ -490,8 +490,8 @@ const SettingsConnectionsView: FunctionComponent = () => {
                 <Stack gap="xs">
                   <span>
                     {ownedLibrary.last_of_kind
-                      ? `Bazarr+ still holds ${librarySummary(ownedLibrary.library)} from ${kindLabel}, so its last instance cannot be deleted on its own.`
-                      : `Bazarr+ still holds ${librarySummary(ownedLibrary.library)} synced from it, so it cannot be deleted on its own.`}
+                      ? `SubarrX still holds ${librarySummary(ownedLibrary.library)} from ${kindLabel}, so its last instance cannot be deleted on its own.`
+                      : `SubarrX still holds ${librarySummary(ownedLibrary.library)} synced from it, so it cannot be deleted on its own.`}
                   </span>
                   <span>
                     You can delete it together with that library. Video and

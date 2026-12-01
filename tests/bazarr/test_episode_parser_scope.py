@@ -9,6 +9,8 @@ instance's series. The owning ``arr_instance_id`` must scope it.
 
 from types import SimpleNamespace
 
+import pytest
+
 from sqlalchemy import insert
 
 from app.database import TableShows
@@ -63,3 +65,51 @@ def test_episode_parser_audio_language_scoped_to_owner(schema_session, monkeypat
     assert parsed["audio_language"] == "['Japanese']", (
         "audio_language fallback must read the OWNING instance's series; got "
         f"{parsed['audio_language']!r}")
+
+
+@pytest.mark.parametrize(
+    'reported_size, actual_size, strm, enabled, expected_calls, accepted',
+    [
+        (20481, OSError, False, False, 0, True),
+        (20480, 20481, False, False, 1, True),
+        (20480, 20480, False, False, 1, False),
+        (0, 20481, False, False, 1, True),
+        (0, OSError, False, False, 1, False),
+        (0, OSError, True, True, 1, True),
+        (0, OSError, True, False, 1, False),
+    ],
+)
+def test_episode_parser_only_stats_when_reported_size_is_insufficient(
+        monkeypatch, reported_size, actual_size, strm, enabled, expected_calls, accepted):
+    parser = _patch_parser(monkeypatch, None)
+    parser.settings.general.parse_embedded_audio_track = True
+    parser.settings.general.enable_strm_support = enabled
+    payload = _episode_payload(10)
+    path = '/series/show/s01e01.strm' if strm else '/series/show/s01e01.mkv'
+    payload['episodeFile'].update(path=path, size=reported_size)
+    stats = []
+    audio = []
+
+    def getsize(path):
+        stats.append(path)
+        if actual_size is OSError:
+            raise OSError('fixture file unavailable')
+        return actual_size
+
+    def read_audio(path, **kwargs):
+        audio.append((path, kwargs))
+        return ['Japanese']
+
+    monkeypatch.setattr(parser, 'os', SimpleNamespace(path=SimpleNamespace(getsize=getsize)))
+    monkeypatch.setattr(parser, 'embedded_audio_reader', read_audio)
+    parsed = parser.episodeParser(payload, arr_instance_id=3)
+    assert stats == [path] * expected_calls
+    assert (parsed is not None) is accepted
+    if accepted:
+        assert parsed['file_size'] == reported_size
+        assert parsed['path'] == path
+        assert parsed['audio_language'] == "['Japanese']"
+        assert audio == [(path, {'file_size': reported_size, 'episode_file_id': 9001,
+                                 'use_cache': True, 'arr_instance_id': 3})]
+    else:
+        assert audio == []

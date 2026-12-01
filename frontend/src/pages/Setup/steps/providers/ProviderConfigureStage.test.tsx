@@ -150,7 +150,7 @@ describe("ProviderConfigureStage", () => {
   // screen writes the whole enabled list, so it has to start from what is
   // actually enabled. Starting empty asked the reader the same question twice,
   // and ticking one provider by hand then turned the rest of the set off.
-  it("starts from the providers Bazarr+ already has enabled", async () => {
+  it("starts from the providers SubarrX already has enabled", async () => {
     const user = userEvent.setup();
     setProviders([
       opensubtitles,

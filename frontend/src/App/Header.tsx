@@ -45,7 +45,7 @@ const AppHeader: FunctionComponent = () => {
   const { pathname } = useLocation();
   const parts = pathname.split("/");
   const routes = useRouteItems();
-  const section = pageNames[parts[1]] ?? "Bazarr+";
+  const section = pageNames[parts[1]] ?? "SubarrX";
   const appRoutes = routes.find((route) => route.path === "/")?.children ?? [];
   const parent = appRoutes.find((route) => route.path === parts[1]);
   const subpage = parent?.children?.find(

@@ -806,3 +806,158 @@ def test_sync_episodes_delete_is_scoped_to_instance(schema_session, monkeypatch)
     survives = schema_session.execute(
         select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrEpisodeId == 100)).first()
     assert survives is not None
+
+
+@pytest.mark.parametrize("existing", [True, False])
+@pytest.mark.parametrize("reverse", [True, False])
+def test_radarr_bulk_duplicate_path_preserves_owner_or_defers_all(
+    schema_session, monkeypatch, caplog, existing, reverse,
+):
+    import radarr.sync.movies as mv_mod
+
+    owner = _seed_default(schema_session, "radarr")
+    if existing:
+        schema_session.execute(insert(TableMovies).values(
+            arr_instance_id=owner, radarrId=10, path="/shared.mkv", title="Original",
+            tmdbId="t10", subtitles="['pl']", movie_file_id=100))
+    parsed = []
+    indexed = []
+    movies = [
+        {"id": 10, "hasFile": True, "monitored": True, "title": "Original",
+         "movieFile": {"size": 999999, "path": "/shared.mkv"}},
+        {"id": 20, "hasFile": True, "monitored": True, "title": "Conflicting",
+         "movieFile": {"size": 999999, "path": "/shared.mkv"}},
+        {"id": 30, "hasFile": True, "monitored": True, "title": "Independent",
+         "movieFile": {"size": 999999, "path": "/independent.mkv"}},
+    ]
+    if reverse:
+        movies.reverse()
+
+    def parse(movie, **kwargs):
+        parsed.append(movie["id"])
+        return {"radarrId": movie["id"], "title": movie["title"],
+                "tmdbId": f't{movie["id"]}', "path": movie["movieFile"]["path"]}
+
+    monkeypatch.setattr(mv_mod, "database", schema_session)
+    monkeypatch.setattr(mv_mod, "event_stream", _noop)
+    monkeypatch.setattr(mv_mod, "store_subtitles_movie", lambda *a, **k: indexed.append(a[0]))
+    monkeypatch.setattr(mv_mod, "check_radarr_rootfolder", _noop)
+    monkeypatch.setattr(mv_mod, "jobs_queue", _DummyJobs())
+    monkeypatch.setattr(mv_mod, "get_profile_list", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_tags", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_language_profiles", lambda: [])
+    monkeypatch.setattr(mv_mod, "get_movies_from_radarr_api", lambda **k: movies)
+    monkeypatch.setattr(mv_mod, "movieParser", parse)
+
+    mv_mod.update_movies(job_id="job-1", arr_instance_id=owner, arr_client=object())
+    rows = schema_session.execute(
+        select(TableMovies.radarrId, TableMovies.subtitles)
+        .where(TableMovies.arr_instance_id == owner)
+        .order_by(TableMovies.radarrId)).all()
+    assert [r.radarrId for r in rows] == ([10, 30] if existing else [30])
+    assert sorted(parsed) == ([10, 30] if existing else [30])
+    assert indexed == ["/independent.mkv"]
+    if existing:
+        assert rows[0].subtitles == "['pl']"
+    assert "deferring conflicting IDs" in caplog.text
+    assert "cannot insert movie" not in caplog.text
+
+
+@pytest.mark.parametrize("same_owner", [True, False])
+def test_radarr_single_path_conflict_is_owner_scoped(schema_session, monkeypatch, same_owner):
+    import radarr.sync.movies as mv_mod
+
+    owner = _seed_default(schema_session, "radarr")
+    other = owner if same_owner else owner + 100
+    schema_session.execute(insert(TableMovies).values(
+        arr_instance_id=other, radarrId=10, path="/shared.mkv",
+        title="Original", tmdbId="t10", subtitles="['pl']"))
+    parsed = []
+    events = []
+
+    def parse(*a, **k):
+        parsed.append(True)
+        return {"radarrId": 20, "title": "New", "path": "/shared.mkv", "tmdbId": "t20"}
+
+    monkeypatch.setattr(mv_mod, "database", schema_session)
+    monkeypatch.setattr(mv_mod, "event_stream", lambda **k: events.append(k))
+    monkeypatch.setattr(mv_mod, "store_subtitles_movie", _noop)
+    monkeypatch.setattr(mv_mod, "get_profile_list", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_tags", lambda **k: [])
+    monkeypatch.setattr(mv_mod, "get_language_profiles", lambda: [])
+    monkeypatch.setattr(mv_mod, "get_movies_from_radarr_api",
+                        lambda **k: {"id": 20, "movieFile": {"path": "/shared.mkv"}})
+    monkeypatch.setattr(mv_mod, "movieParser", parse)
+
+    mv_mod.update_one_movie(20, action="updated", defer_search=True,
+                            arr_instance_id=owner, arr_client=object())
+    rows = schema_session.execute(select(TableMovies.radarrId, TableMovies.subtitles)
+                                  .order_by(TableMovies.radarrId)).all()
+    assert [r.radarrId for r in rows] == ([10] if same_owner else [10, 20])
+    assert rows[0].subtitles == "['pl']"
+    assert bool(parsed) is not same_owner
+    assert bool(events) is not same_owner
+
+
+@pytest.mark.parametrize("initial, expected_writes", [(None, 1), ("new", 0), ("old", 1)])
+def test_bulk_series_sync_only_writes_changed_metadata(schema_session, monkeypatch, initial, expected_writes):
+    from datetime import datetime
+    from sqlalchemy import text
+    import sonarr.sync.series as series_mod
+
+    previous = datetime(2026, 1, 1)
+    schema_session.execute(insert(TableShows).values(
+        id=5, sonarrSeriesId=5, arr_instance_id=3, path="/tv/s",
+        title="S", overview=initial, updated_at_timestamp=previous))
+    schema_session.execute(insert(TableShows).values(
+        id=6, sonarrSeriesId=5, arr_instance_id=4, path="/tv/other",
+        title="Other", overview="sibling", updated_at_timestamp=previous))
+    schema_session.execute(text("CREATE TABLE series_writes (id INTEGER)"))
+    schema_session.execute(text(
+        "CREATE TRIGGER count_series_write AFTER UPDATE ON table_shows "
+        "BEGIN INSERT INTO series_writes VALUES (NEW.id); END"
+    ))
+    monkeypatch.setattr(series_mod, "database", schema_session)
+    events = []
+    monkeypatch.setattr(series_mod, "event_stream", lambda **kw: events.append(kw))
+    monkeypatch.setattr(series_mod, "sync_episodes", lambda **kw: pytest.fail("bulk caller owns episode sync"))
+    monkeypatch.setattr(series_mod, "seriesParser", lambda *a, **k: {
+        "sonarrSeriesId": 5, "path": "/tv/s", "title": "S", "overview": "new"})
+
+    for _ in range(2):
+        series_mod.update_one_series(
+            5, action="updated", series_data={"id": 5}, existing_in_db=True,
+            audio_profiles=[], tags_dict=[], language_profiles=[],
+            skip_episode_sync=True, arr_instance_id=3, serie_default_profile=None)
+
+    rows = schema_session.execute(select(
+        TableShows.id, TableShows.overview, TableShows.updated_at_timestamp
+    ).order_by(TableShows.id)).all()
+    assert rows[0].overview == "new"
+    assert (rows[0].updated_at_timestamp != previous) is bool(expected_writes)
+    assert tuple(rows[1]) == (6, "sibling", previous)
+    assert schema_session.execute(text("SELECT id FROM series_writes")).scalars().all() == [5] * expected_writes
+    assert len(events) == 2
+
+
+def test_manual_series_refresh_still_updates_timestamp(schema_session, monkeypatch):
+    from datetime import datetime
+    import sonarr.sync.series as series_mod
+
+    previous = datetime(2026, 1, 1)
+    schema_session.execute(insert(TableShows).values(
+        id=5, sonarrSeriesId=5, arr_instance_id=3, path="/tv/s",
+        title="S", updated_at_timestamp=previous))
+    monkeypatch.setattr(series_mod, "database", schema_session)
+    monkeypatch.setattr(series_mod, "event_stream", _noop)
+    episodes = []
+    monkeypatch.setattr(series_mod, "sync_episodes", lambda **kw: episodes.append(kw))
+    monkeypatch.setattr(series_mod, "seriesParser", lambda *a, **k: {
+        "sonarrSeriesId": 5, "path": "/tv/s", "title": "S"})
+
+    series_mod.update_one_series(
+        5, action="updated", series_data={"id": 5}, existing_in_db=True,
+        audio_profiles=[], tags_dict=[], language_profiles=[],
+        arr_instance_id=3, serie_default_profile=None)
+    assert schema_session.execute(select(TableShows.updated_at_timestamp)).scalar_one() != previous
+    assert len(episodes) == 1

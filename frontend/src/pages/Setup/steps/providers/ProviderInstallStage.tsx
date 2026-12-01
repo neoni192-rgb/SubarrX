@@ -126,14 +126,14 @@ function describeError(reason: unknown, fallback: string): string {
 function describeInstallError(reason: unknown): string {
   return describeError(
     reason,
-    "The install failed and Bazarr+ gave no reason.",
+    "The install failed and SubarrX gave no reason.",
   );
 }
 
 function describeCatalogError(reason: unknown): string {
   return describeError(
     reason,
-    "Bazarr+ could not read the provider catalog and gave no reason.",
+    "SubarrX could not read the provider catalog and gave no reason.",
   );
 }
 
@@ -156,7 +156,7 @@ function describeCatalogError(reason: unknown): string {
  * enabled before the restart, so the reader who clicked it has a working search
  * after the restart instead of a list of checkboxes to answer again. The
  * settings write happens before the restart is fired, never after: the wizard
- * navigates away from this page the moment Bazarr+ answers again.
+ * navigates away from this page the moment SubarrX answers again.
  */
 const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
   hasInstalled,
@@ -448,7 +448,7 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
       outcomesRef.current = merged;
 
       // Before the restart, never after: the wizard leaves this page as soon as
-      // Bazarr+ answers again. Only the providers that actually staged are
+      // SubarrX answers again. Only the providers that actually staged are
       // enabled, so a partial run enables exactly what installed.
       const toEnable = merged
         .filter(
@@ -560,7 +560,7 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
     enableError === null ? null : (
       <Alert color="yellow" title="Installed, but not enabled">
         <Text size="sm">
-          Bazarr+ could not enable these providers: {enableError} Enable them on
+          SubarrX could not enable these providers: {enableError} Enable them on
           the next screen, or in Subtitle Hub, My Providers.
         </Text>
       </Alert>
@@ -571,10 +571,10 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
       <Stack align="center" justify="center" gap="lg" mih={260} py="xl">
         <Loader size="lg" />
         <Stack gap={6} align="center">
-          <Title order={3}>Restarting Bazarr+</Title>
+          <Title order={3}>Restarting SubarrX</Title>
           <Text ta="center" c="dimmed" maw={440}>
             Finishing provider installation. This page reloads automatically
-            once Bazarr+ is back, usually within a minute.
+            once SubarrX is back, usually within a minute.
           </Text>
         </Stack>
         {enableFailure}
@@ -596,7 +596,7 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
           </Title>
           <Text c="dimmed">
             {staged.length > 0
-              ? "Every provider you picked was attempted. The ones that installed are staged and will load when Bazarr+ restarts."
+              ? "Every provider you picked was attempted. The ones that installed are staged and will load when SubarrX restarts."
               : "Every provider you picked was attempted and none of them installed, so there is nothing to restart for."}
           </Text>
           {countdown !== null && (
@@ -677,10 +677,10 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
     <StepLayout
       layout="wide"
       title="Add subtitle providers"
-      description="Pick what Bazarr+ should search. Installing stages new code, so Bazarr+ restarts once and the wizard picks up where it left off."
+      description="Pick what SubarrX should search. Installing stages new code, so SubarrX restarts once and the wizard picks up where it left off."
       aside={
         <Text c="dimmed" size="sm">
-          Until you enable a provider, Bazarr+ has nothing to search. You can do
+          Until you enable a provider, SubarrX has nothing to search. You can do
           this from the Subtitle Hub whenever you like.
         </Text>
       }
@@ -721,14 +721,14 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
         // A catalog that could not be fetched is not an empty catalog. Both
         // arrive here as `data: undefined`, and reading them as the same thing
         // told people with a proxy problem, an offline box or a broken catalog
-        // source that Bazarr+ has no providers, and offered them no retry.
+        // source that SubarrX has no providers, and offered them no retry.
         <Alert color="red" title="Could not load the provider catalog">
           <Stack gap="sm" align="flex-start">
             <Text size="sm">
               {catalogFailed
                 ? describeCatalogError(catalogError)
                 : (sourceError ??
-                  "Bazarr+ could not read the provider catalog and gave no reason.")}
+                  "SubarrX could not read the provider catalog and gave no reason.")}
             </Text>
             <Group gap="sm">
               <Button
@@ -785,7 +785,7 @@ const ProviderInstallStage: FC<ProviderInstallStageProps> = ({
               </Button>
               <Text size="sm" c="dimmed" id={RECOMMENDED_HINT_ID}>
                 Providers that need no account and no extra service to work.
-                They are installed and enabled together, and Bazarr+ restarts
+                They are installed and enabled together, and SubarrX restarts
                 once to load them. Picking your own below still works.
               </Text>
             </Group>

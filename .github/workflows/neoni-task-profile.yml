@@ -1,0 +1,36 @@
+name: Neoni Task Profile
+on:
+  push:
+    branches: [main, develop, neoni/rc4-task-profile]
+  pull_request:
+    branches: [main, develop, neoni/rc3-scan-stability, neoni/development]
+    paths:
+      - bazarr/app/activity.py
+      - bazarr/app/jobs_queue.py
+      - bazarr/app/task_profile.py
+      - tests/bazarr/test_task_profile.py
+      - tests/bazarr/test_activity_registry.py
+      - scripts/benchmarks/task_profile_report.py
+      - .github/workflows/neoni-task-profile.yml
+permissions:
+  contents: read
+jobs:
+  profiling-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build isolated test runtime
+        run: |
+          docker build -t bazarr-perf-test:2.7.2 - <<'EOF'
+          FROM ghcr.io/lavx/bazarr@sha256:62da4872e5e37e1fc7837e5a1a5da6672a7296fedb187a45cbd25fd76a356c88
+          RUN python3 -m pip install --no-cache-dir pytest==9.0.2
+          EOF
+      - name: Profiling and observation regression
+        run: |
+          docker run --rm --network none --no-healthcheck -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /usr/local/bin/python3 --mount "type=bind,source=$PWD,target=/src,readonly" -w /src bazarr-perf-test:2.7.2 -m pytest -p no:cacheprovider -q tests/bazarr/test_task_profile.py tests/bazarr/test_activity_registry.py
+      - name: Quick Scan regression
+        run: |
+          docker run --rm --network none --no-healthcheck -e PYTHONDONTWRITEBYTECODE=1 --entrypoint /usr/local/bin/python3 --mount "type=bind,source=$PWD,target=/src,readonly" -w /src bazarr-perf-test:2.7.2 -m pytest -p no:cacheprovider -q tests/bazarr/test_ffprobe_cache_instance_scope.py tests/bazarr/test_standard_job_actions.py -k 'cache or scan_disk or quick_scan or targeted_quick'

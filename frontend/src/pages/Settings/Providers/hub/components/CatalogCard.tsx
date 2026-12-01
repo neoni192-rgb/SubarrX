@@ -150,10 +150,10 @@ export const CatalogCard: FunctionComponent<CatalogCardProps> = ({
           <Tooltip
             label={
               pendingRemoval
-                ? "Restart Bazarr+ to remove this plugin"
+                ? "Restart SubarrX to remove this plugin"
                 : pendingUpdate
-                  ? "Restart Bazarr+ to activate the staged update"
-                  : "Restart Bazarr+ to activate this plugin"
+                  ? "Restart SubarrX to activate the staged update"
+                  : "Restart SubarrX to activate this plugin"
             }
           >
             <span className={styles.hubCardPendingText}>Pending restart</span>

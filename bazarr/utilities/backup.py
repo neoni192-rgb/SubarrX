@@ -48,7 +48,7 @@ _PG_BENIGN_ERROR_MARKER = 'unrecognized configuration parameter'
 # maintain here.
 _PG_TOOLS_HINT = ('Install the PostgreSQL client tools and make sure they are on PATH: the '
                   'postgresql-client package on Debian and Ubuntu, postgresql-client on Alpine. '
-                  'The Bazarr+ Docker image ships them.')
+                  'The SubarrX Docker image ships them.')
 
 
 class BackupError(Exception):

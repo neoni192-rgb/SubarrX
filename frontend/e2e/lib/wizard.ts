@@ -23,7 +23,7 @@ export function progress(page: Page) {
 
 export async function openWelcome(page: Page) {
   await page.goto(appPath("/setup"));
-  await expect(stepHeading(page, "Welcome to Bazarr+")).toBeVisible();
+  await expect(stepHeading(page, "Welcome to SubarrX")).toBeVisible();
 }
 
 export async function chooseIntent(page: Page, intent: keyof typeof INTENT) {

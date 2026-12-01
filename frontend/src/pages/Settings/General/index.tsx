@@ -242,7 +242,7 @@ const SettingsGeneralView: FunctionComponent = () => {
       <Section header="Metadata">
         <MetadataLanguage />
         <Message>
-          Preferred language for titles and descriptions across Bazarr+.
+          Preferred language for titles and descriptions across SubarrX.
           Subtitle languages are managed separately.
         </Message>
       </Section>

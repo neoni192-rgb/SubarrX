@@ -146,7 +146,7 @@ export default function SeerrRequestModal({
               <fieldset className={styles.seerrGroup}>
                 <legend>
                   <Text span fw={600} size="sm">
-                    In your Bazarr+ library
+                    In your SubarrX library
                   </Text>
                 </legend>
                 {groups.owned.map((s) => (

@@ -14,7 +14,7 @@ const STORAGE_NAME = "connection-tests";
  * The step that writes a row records what the Test said about the values it
  * wrote, and the recap reads that back instead of taking the row's existence as
  * proof. Kept in localStorage with the rest of the wizard's bookkeeping,
- * because the providers step restarts Bazarr+ between the connection steps and
+ * because the providers step restarts SubarrX between the connection steps and
  * Finish. A browser that cannot store it reads every row as untested, which is
  * the safe side to fail on.
  */

@@ -111,13 +111,14 @@ def test_a_document_a_test_reads_runs_the_suites_and_the_docs_job(path):
     assert decision == {"code": True, "docs": True, "python": ["3.14"], "hero": False}
 
 
-@pytest.mark.parametrize("base", ["development", "feature/stacked-on-something"])
-def test_a_pull_request_not_into_master_runs_the_image_python_only(base):
+@pytest.mark.parametrize("base", ["develop", "development", "feature/stacked-on-something"])
+def test_a_pull_request_not_into_release_branch_runs_the_image_python_only(base):
     assert _plan("pull_request", base, ["bazarr/main.py"])["python"] == ["3.14"]
 
 
-def test_the_release_pull_request_runs_the_full_matrix():
-    assert _plan("pull_request", "master", ["bazarr/main.py"])["python"] == FULL
+@pytest.mark.parametrize("base", ["main", "master"])
+def test_the_release_pull_request_runs_the_full_matrix(base):
+    assert _plan("pull_request", base, ["bazarr/main.py"])["python"] == FULL
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch", "merge_group"])
@@ -193,6 +194,7 @@ def test_an_unrelated_change_does_not_render_the_hero(event, path):
         ("schedule", "", ["bazarr/main.py"]),
         ("workflow_dispatch", "", ["bazarr/main.py"]),
         ("pull_request", "master", ["bazarr/main.py"]),
+        ("pull_request", "main", ["bazarr/main.py"]),
     ],
 )
 def test_the_hero_renders_whenever_the_change_is_unknown_or_a_release(event, base, changed):

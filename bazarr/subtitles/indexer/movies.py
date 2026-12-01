@@ -418,10 +418,14 @@ def list_missing_subtitles_movies(no=None, arr_instance_id=None):
 
                 missing_subtitles_text = str(missing_subtitles_output_list)
 
+        # Compare in SQL, not against a stale Python snapshot. Avoid rewriting
+        # an unchanged wanted state, including correct NULL-to-value handling.
+        # The selected local ID identifies exactly one row across Arr instances.
         database.execute(
             scoped(update(TableMovies)
                    .values(missing_subtitles=missing_subtitles_text)
-                   .where(TableMovies.radarrId == movie_subtitles.radarrId),
+                   .where(TableMovies.id == movie_subtitles.id)
+                   .where(TableMovies.missing_subtitles.is_distinct_from(missing_subtitles_text)),
                    TableMovies.arr_instance_id, arr_instance_id))
 
         # See the note in the series indexer: this is the one path every

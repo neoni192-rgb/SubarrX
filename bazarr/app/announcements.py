@@ -26,7 +26,7 @@ _session_lock = threading.Lock()
 def _announcements_session() -> requests.Session:
     """Lazily-initialized module-level requests.Session for the
     announcements fetcher. The pool benefit is small here (the job runs
-    every 6 hours and falls back to a second host on jsdelivr failure),
+    every 6 hours),
     but mounting an HTTPAdapter keeps the behaviour consistent with the
     Sonarr / Radarr pooled clients and avoids urllib3's stock 1-connection
     default."""
@@ -81,22 +81,21 @@ def get_announcements_to_file(job_id=None, startup=False, wait_for_completion=Fa
 
     try:
         r = _announcements_session().get(
-            url="https://cdn.jsdelivr.net/gh/LavX/bazarr-binaries@master/announcements.json",
+            url="https://raw.githubusercontent.com/neoni192-rgb/SubarrX/main/announcements.json",
             timeout=30
         )
-        r.raise_for_status()
-    except Exception:
-        try:
-            logging.exception("Error trying to get announcements from jsdelivr.net, falling back to Github.")
-            r = _announcements_session().get(
-                url="https://raw.githubusercontent.com/LavX/bazarr-binaries/refs/heads/master/announcements.json",
-                timeout=30
-            )
-            r.raise_for_status()
-        except Exception:
-            logging.exception("Error trying to get announcements from Github.")
+        if r.status_code == 404:
+            # No public feed yet. Never fall back to another product's feed.
             return
-    with open(os.path.join(args.config_dir, 'config', 'announcements.json'), 'wb') as f:
+        r.raise_for_status()
+        payload = r.json()
+        if not isinstance(payload, dict) or not isinstance(payload.get('data'), list):
+            logging.warning("Ignoring invalid SubarrX announcements feed")
+            return
+    except (requests.RequestException, ValueError):
+        logging.exception("Unable to retrieve SubarrX announcements")
+        return
+    with open(os.path.join(args.config_dir, 'config', 'subarrx-announcements.json'), 'wb') as f:
         f.write(r.content)
     if not startup:
         jobs_queue.update_job_name(job_id=job_id, new_job_name="Updated Announcements File")
@@ -104,7 +103,7 @@ def get_announcements_to_file(job_id=None, startup=False, wait_for_completion=Fa
 
 def get_online_announcements():
     try:
-        with open(os.path.join(args.config_dir, 'config', 'announcements.json'), 'r', encoding='utf-8') as f:
+        with open(os.path.join(args.config_dir, 'config', 'subarrx-announcements.json'), 'r', encoding='utf-8') as f:
             data = json.load(f)
     except (OSError, ValueError):
         return []

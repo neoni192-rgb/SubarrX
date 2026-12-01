@@ -24,7 +24,7 @@ def upstream(monkeypatch):
         response.status_code = fixture.status
         if url.endswith("announcements.json"):
             response.status_code = 200
-            response._content = b"[]"
+            response._content = b'{"data":[]}'
             return response
         assert url.startswith("https://api.themoviedb.org/3/")
         calls.append((url, kwargs))

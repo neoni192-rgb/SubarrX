@@ -176,7 +176,7 @@ const LanguagesStep: FC<WizardStepProps> = ({ onNext, onBack, stepKey }) => {
         // writes nothing, which is the only honest answer when we cannot see
         // what is already there.
         <Alert color="yellow" title="Could not check your language profiles">
-          Bazarr+ could not read the language profiles this install already has,
+          SubarrX could not read the language profiles this install already has,
           so setup will not change them. You can set your languages in Settings,
           Languages.
         </Alert>

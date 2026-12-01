@@ -23,7 +23,7 @@ async function runSetupAgain(page: Page) {
   await page.goto(appPath("/settings/general"));
   await page.getByRole("button", { name: "Run first-time setup" }).click();
   await expect(page).toHaveURL(/\/setup\/welcome$/);
-  await expect(stepHeading(page, "Welcome to Bazarr+")).toBeVisible();
+  await expect(stepHeading(page, "Welcome to SubarrX")).toBeVisible();
 }
 
 test.beforeEach(async ({ page, bazarr }) => {

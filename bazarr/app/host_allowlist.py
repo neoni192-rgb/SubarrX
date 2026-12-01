@@ -127,7 +127,7 @@ def host_page(host, *, also=None, message=None, config=settings):
         named += f' (and its forwarded hostname {forwarded})'
     action = html.escape(approval_path(config))
     message_html = f'<p class="error">{html.escape(message)}</p>' if message else ''
-    code_note = ('The code is printed to the console Bazarr+ runs in: the terminal, '
+    code_note = ('The code is printed to the console SubarrX runs in: the terminal, '
                  '<code>docker logs</code> for a container, or <code>journalctl</code> for a '
                  'service. It never appears in bazarr.log, and it is replaced after each use '
                  'and by every restart: use the most recent line.')
@@ -159,7 +159,7 @@ def host_page(host, *, also=None, message=None, config=settings):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bazarr+ does not recognize this address</title>
+<title>SubarrX does not recognize this address</title>
 <style>
 body {{ font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }}
 code {{ background: #f0f0f0; padding: 0 0.2rem; }}
@@ -167,8 +167,8 @@ code {{ background: #f0f0f0; padding: 0 0.2rem; }}
 </style>
 </head>
 <body>
-<h1>Bazarr+ does not recognize this address</h1>
-<p>While no login is configured, Bazarr+ only answers requests for hostnames it
+<h1>SubarrX does not recognize this address</h1>
+<p>While no login is configured, SubarrX only answers requests for hostnames it
 recognizes. This one arrived for <code>{named}</code>.</p>
 <p>{instruction}</p>
 {message_html}
@@ -187,7 +187,7 @@ def host_json(host, also=None):
     body = {
         'code': REFUSED_REASON,
         'host': host,
-        'message': 'Bazarr+ does not answer requests for hostnames it does not recognize while no login is '
+        'message': 'SubarrX does not answer requests for hostnames it does not recognize while no login is '
                    f'configured. Allow the hostname under Settings > General > Allowed Hosts, set '
                    f'{ALLOWED_HOSTS_ENV}, or use the approval code on the refused-host page.',
     }
@@ -246,7 +246,7 @@ class _ApprovalCode:
             return False
         self._announced = now
         _console_logger().info(
-            'Bazarr+ approval code for refused hostnames: %s. Enter it on the refused-host page to allow '
+            'SubarrX approval code for refused hostnames: %s. Enter it on the refused-host page to allow '
             'this hostname. It is replaced after each use and appears only here, never in bazarr.log.',
             self._code)
         return True
