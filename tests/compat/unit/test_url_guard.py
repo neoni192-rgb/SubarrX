@@ -7,8 +7,19 @@ from utilities.url_guard import assert_safe_outbound, resolve_safe_url, UnsafeUR
     "https://subdl.com/api/v1/search",
     "http://addic7ed.com/search.php",
 ])
-def test_safe_urls_pass(url):
+def test_safe_urls_pass(url, public_dns):
     assert_safe_outbound(url)  # no exception
+
+
+def test_dns_resolution_failure_is_rejected(monkeypatch):
+    import socket
+
+    def fail(*args, **kwargs):
+        raise socket.gaierror(socket.EAI_NONAME, "fixture DNS failure")
+
+    monkeypatch.setattr(socket, "getaddrinfo", fail)
+    with pytest.raises(UnsafeURLError, match="DNS resolution failed"):
+        assert_safe_outbound("https://unresolved.example/subtitles")
 
 @pytest.mark.parametrize("url", [
     "http://127.0.0.1/secret",
