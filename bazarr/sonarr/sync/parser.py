@@ -95,10 +95,14 @@ def episodeParser(episode, arr_instance_id=None):
     if 'hasFile' in episode:
         if episode['hasFile'] is True:
             if 'episodeFile' in episode:
-                try:
-                    bazarr_file_size = os.path.getsize(path_mappings.path_replace(episode['episodeFile']['path']))
-                except OSError:
-                    bazarr_file_size = 0
+                # Sonarr's size already satisfies the acceptance condition
+                # for normal video files. Only consult storage for the fallback.
+                bazarr_file_size = 0
+                if not episode['episodeFile']['size'] > MINIMUM_VIDEO_SIZE:
+                    try:
+                        bazarr_file_size = os.path.getsize(path_mappings.path_replace(episode['episodeFile']['path']))
+                    except OSError:
+                        pass
                 if (episode['episodeFile']['size'] > MINIMUM_VIDEO_SIZE or bazarr_file_size > MINIMUM_VIDEO_SIZE or
                         (settings.general.enable_strm_support and episode['episodeFile']['path'].lower().endswith('.strm'))):
                     if 'sceneName' in episode['episodeFile']:
