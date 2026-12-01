@@ -39,10 +39,16 @@ def coordinate(index: AnimeEpisodeIndex, bridge: AniBridgeEpisodeIndex,
     al, mal = other.anilist.episode, other.mal.episode
     if al is None or mal is None:
         return result("UNRESOLVED", "incomplete_bridge_pair")
+    if base.catalogue.mal_ids != (mal.catalogue_id,):
+        return result("CONFLICT", "mal_catalogue_identity_disagreement")
     if (base.catalogue.anilist_id != al.catalogue_id
-            or base.catalogue.anilist_episode != al.episode
-            or base.catalogue.mal_ids != (mal.catalogue_id,)):
-        return result("CONFLICT", "catalogue_crosswalk_disagreement")
+            or base.catalogue.anilist_episode != al.episode):
+        # Shared MAL identity allows diagnostic evidence at the explicit MAL
+        # coordinate, but never resolves the competing AniList claims.
+        if evidence is not None:
+            status, reason = compare_mal_episode(official, evidence, mal.catalogue_id, mal.episode)
+            return result("CONFLICT", "anilist_crosswalk_disagreement", status, reason)
+        return result("CONFLICT", "anilist_crosswalk_disagreement")
     if evidence is None:
         return result("UNVERIFIED", "missing_mal_episode_evidence")
     status, reason = compare_mal_episode(official, evidence, mal.catalogue_id, mal.episode)
