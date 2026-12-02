@@ -386,3 +386,33 @@ Compared with previous no-Jikan sample: admission 7 -> 11, FOUND 5 -> 8.
 Not a library-wide coverage estimate or controlled speed benchmark.
 Next: investigate unknown catalogue part without weakening ambiguous
 mapping handling, then exercise actual download with no Jikan.
+
+
+### Standard download without Jikan, 2026-12-02
+
+Exact host 233e728291d5642e92eb17033c33486a9d63de8a / provider
+a319412fc523eac41cde6b0875433e54ea2170fb (0.1.16).
+Hell Mode TVDB457532 S2E6 -> MAL63817 E6 via whole-season local
+agreement, verified against live owner-scoped Sonarr with metadata=None.
+Isolated Linux standard HubProxyProvider list_subtitles/download_subtitle
+using sanitized replay of the same Sonarr rows and real native ANSI2
+worker/network. No Jikan endpoint or client, no maps_json entries.
+Candidate ansi2:ansi2-75434-135542-pol. Duplicate TVDB ID in a
+different episode of the same season caused SubtitleCandidateRejected;
+restored correct rows and downloaded successfully. 43054 bytes,
+373 parsed non-comment events, last end 1419370ms, SHA256
+532b2c36c974637e459ee25f8f380e5d641f6ef6461046fd6177f7d8c259e1b7.
+Report runtime-no-jikan-download-hell-mode-20261202.json outside media
+library; downloaded bytes were only held in test container memory.
+No production deployment, media writes, sync verification or live
+database factory test. CI 46824206679 was in progress at verification.
+
+Girls und Panzer TVDB262098 S1E11: animap stated regular AniDB9227 E11
+and TVDB episode ID4414141 agree, known regular AL14131/MAL14131 part
+covers 1-12, but same AniDB anime has AL154147/MAL29853 SPECIAL entry
+without parts. Existing unknown-part guard deliberately blocks possible
+competing positions, regardless of type. Do not ignore it on format
+label alone or alter pinned source data. Keep unverified in no-Jikan
+automatic admission pending explicit additional mapping evidence.
+No need to block deployment preparation on one unresolved case;
+candidate rollout still requires CI and isolated production-like checks.
