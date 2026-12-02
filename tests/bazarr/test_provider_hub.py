@@ -8491,3 +8491,61 @@ def test_optional_anime_search_hint_does_not_replace_official_coordinates():
     assert video_to_payload(video, anime_search_hint=AnimeSearchHint(42, 2, 14, 123, 2)) == baseline
     with pytest.raises(WorkerProtocolError):
         video_to_payload(video, anime_search_hint={"purpose": "search_only"})
+
+
+
+def test_anime_probe_is_separate_from_regular_search():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from anime.search_hint import AnimeSearchHint
+    from provider_hub.registry import HubProxyProvider
+
+    worker = Mock()
+    worker.request.return_value = SimpleNamespace(
+        payload={"status": "FOUND", "anime_id": 88, "detail_count": 2})
+    proxy = HubProxyProvider(worker_client=worker)
+    video = Episode("/media/show.mkv", "Example Show", 2, 15)
+    video.series_tvdb_id = 42
+    hint = AnimeSearchHint(42, 2, 15, 123, 3, "Second part")
+    assert proxy.probe_anime(video, {Language("pol")}, hint) == {
+        "status": "FOUND", "anime_id": 88, "detail_count": 2}
+    assert worker.request.call_args.args[0] == "probe_anime"
+    payload = worker.request.call_args.args[1]["video"]
+    assert payload["episode"] == 15
+    assert payload["anime_search_hint"]["mal_episode"] == 3
+    assert proxy.probe_anime(video, {Language("pol")}, None)["status"] == "UNSUPPORTED"
+    assert worker.request.call_count == 1
+    proxy.admit = lambda: True
+    with pytest.raises(ValueError):
+        proxy.probe_anime(video, {Language("pol")}, hint)
+    assert worker.request.call_count == 1
+
+
+@pytest.mark.parametrize("result", [
+    {"status": "FOUND", "anime_id": True, "detail_count": 1},
+    {"status": "FOUND", "anime_id": 12, "detail_count": 0},
+    {"status": "NOT_FOUND", "anime_id": 12, "detail_count": 0},
+    {"status": "FOUND", "anime_id": 12, "detail_count": 1, "provider_payload": {}},
+    {"status": "FOUND", "anime_id": 12, "detail_count": 101},
+])
+def test_anime_probe_rejects_bad_diagnostics(result):
+    from provider_hub.protocol import anime_probe_result, WorkerProtocolError
+    with pytest.raises(WorkerProtocolError):
+        anime_probe_result(result)
+
+
+def test_anime_probe_worker_dispatch():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from provider_hub.worker_runner import _handle
+    video = {"anime_search_hint": {"purpose": "search_only"}}
+    payload = {"video": video, "languages": [{"alpha3": "pol"}]}
+    assert _handle(SimpleNamespace(), "probe_anime", payload)["status"] == "UNSUPPORTED"
+    probe = Mock(return_value={"status": "FOUND", "anime_id": 1, "detail_count": 2,
+                               "provider_payload": {"not": "allowed"}})
+    provider = SimpleNamespace(probe_anime=probe)
+    assert _handle(provider, "probe_anime", payload) == {
+        "status": "FOUND", "anime_id": 1, "detail_count": 2}
+    probe.assert_called_once_with(video=video, languages=payload["languages"], config={})
+    assert _handle(provider, "probe_anime", {})["status"] == "UNSUPPORTED"
+    assert probe.call_count == 1

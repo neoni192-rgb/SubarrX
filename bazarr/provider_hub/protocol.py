@@ -194,6 +194,25 @@ def video_to_payload(video, *, anime_search_hint=None) -> dict[str, Any]:
             payload["anime_search_hint"] = hint
     return payload
 
+def anime_probe_result(payload):
+    """Validate a read-only catalogue observation, never a subtitle candidate."""
+    if not isinstance(payload, dict) or set(payload) != {"status", "anime_id", "detail_count"}:
+        raise WorkerProtocolError("invalid anime probe response")
+    status = payload["status"]
+    anime_id = payload["anime_id"]
+    count = payload["detail_count"]
+    if status not in ("FOUND", "NOT_FOUND", "AMBIGUOUS", "UNSUPPORTED", "UNAVAILABLE"):
+        raise WorkerProtocolError("invalid anime probe status")
+    if type(count) is not int or not 0 <= count <= 100:
+        raise WorkerProtocolError("invalid anime probe count")
+    if status == "FOUND":
+        if type(anime_id) is not int or not 0 < anime_id < (1 << 63) or count == 0:
+            raise WorkerProtocolError("invalid anime probe identity")
+    elif anime_id is not None or count != 0:
+        raise WorkerProtocolError("unexpected identity in unsuccessful anime probe")
+    return dict(payload)
+
+
 # Display metadata is worker-controlled and cosmetic. It must never replace the
 # attributes the host derives from the validated payload: language is a babelfish
 # Language (a plain string crashes every .alpha3/.basename access in the pool),

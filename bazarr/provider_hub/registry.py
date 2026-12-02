@@ -176,6 +176,25 @@ class HubProxyProvider(Provider):
         base = min(max(declared), _MAX_WORKER_REQUEST_TIMEOUT)
         return max(base + _HOST_TIMEOUT_MARGIN_SECONDS, global_default)
 
+    def probe_anime(self, video, languages, hint):
+        """Explicit read-only pilot; never enter the subtitle scoring/download pool.
+
+        Run on an isolated worker instance, not a shared pool worker with an
+        admission latch. The regular search and download paths are unchanged.
+        """
+        from .protocol import anime_probe_result
+
+        if self.admit is not None:
+            raise ValueError("anime probe requires an isolated worker")
+        payload = video_to_payload(video, anime_search_hint=hint)
+        if "anime_search_hint" not in payload:
+            return {"status": "UNSUPPORTED", "anime_id": None, "detail_count": 0}
+        result = self._worker().request("probe_anime", {
+            "provider": self.provider_name, "config": self.config, "video": payload,
+            "languages": [language_to_payload(item) for item in languages],
+        }, timeout=min(90.0, self._request_timeout()))
+        return anime_probe_result(result.payload)
+
     def list_subtitles(self, video, languages):
         timeout = self._request_timeout()
         status_generation = runtime_status.generation(self.provider_name)

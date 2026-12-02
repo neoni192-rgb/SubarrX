@@ -152,6 +152,19 @@ def _handle(provider, op, payload):
             config=payload.get("config") or {},
         )
         return {"candidates": candidates or []}
+    if op == "probe_anime":
+        probe = getattr(provider, "probe_anime", None)
+        if not callable(probe):
+            return {"status": "UNSUPPORTED", "anime_id": None, "detail_count": 0}
+        video = payload.get("video") or {}
+        if not isinstance(video.get("anime_search_hint"), dict):
+            return {"status": "UNSUPPORTED", "anime_id": None, "detail_count": 0}
+        result = probe(video=video, languages=payload.get("languages") or [],
+                       config=payload.get("config") or {})
+        if not isinstance(result, dict):
+            raise ValueError("anime probe must return an object")
+        # A diagnostic is never a regular subtitle candidate or download payload.
+        return {key: result.get(key) for key in ("status", "anime_id", "detail_count")}
     if op == "download":
         result = provider.download(
             provider_payload=payload.get("provider_payload") or {},
