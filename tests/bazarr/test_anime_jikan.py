@@ -228,7 +228,7 @@ def test_resolve_search_hint_matches_only_original_video(tmp_path):
     assert hint.for_video(video) == {
         "schema": 1, "purpose": "search_only", "method": "tvdb_season",
         "tvdb_series_id": 42, "season": 2, "episode": 12, "mal_id": 123,
-        "mal_episode": 12}
+        "mal_episode": 12, "mal_title": "Example Anime"}
     for change in ({"series_tvdb_id": 43}, {"season": 1}, {"episode": 11},
                    {"kind": "movie"}, {"episode": "12"}):
         assert hint.for_video(dict(video, **change)) is None
@@ -247,6 +247,7 @@ def test_resolve_search_hint_split_cour(tmp_path):
     hint = resolve_search_hint(42, 2, 15, LocalSeason(("Example Anime",), 2025, 24, True),
                                bridge, None, c)
     assert (hint.episode, hint.mal_id, hint.mal_episode) == (15, 124, 3)
+    assert hint.mal_title == "Second part"
     assert session.get.call_count == 2
 
 
@@ -259,3 +260,61 @@ def test_resolve_search_hint_missing_never_guesses(tmp_path):
     assert resolve_search_hint(42, 0, 1, local, None, None, c) is None
     assert resolve_search_hint(42, 2, 13, local, None, None, c) is None
     session.get.assert_not_called()
+
+
+
+def _sonarr_fixture():
+    from types import SimpleNamespace
+    video = SimpleNamespace(arr_instance_id=7, sonarrSeriesId=21, sonarrEpisodeId=112,
+                            series_tvdb_id=42, season=2, episode=12)
+    show = {"id": 21, "tvdbId": 42, "seriesType": "anime", "title": "Example Anime"}
+    rows = [{"id": 100 + i, "seriesId": 21, "seasonNumber": 2, "episodeNumber": i,
+             "airDate": "2025-01-02"} for i in range(1, 13)]
+    arr = Mock(kind="sonarr")
+    factory = Mock(return_value=arr)
+    return video, show, rows, arr, factory
+
+
+def test_owner_scoped_sonarr_fast_path(tmp_path):
+    from anime.sonarr import resolve_owned_sonarr_hint
+    video, show, rows, arr, factory = _sonarr_fixture()
+    arr.get.side_effect = [Mock(status_code=200, json=Mock(return_value=show)),
+                           Mock(status_code=200, json=Mock(return_value=rows))]
+    bridge = Mock()
+    bridge.season_ids.side_effect = [(123,), ()]
+    c, session = client(tmp_path, [season_response()])
+    db = object()
+    out = resolve_owned_sonarr_hint(video, db, bridge, None, c, client_factory=factory)
+    factory.assert_called_once_with(db, 7)
+    assert arr.get.call_args_list[0].args == ("/api/v3/series/21",)
+    assert arr.get.call_args_list[1].kwargs == {"params": {"seriesId": 21}}
+    assert (out.mal_id, out.mal_episode, out.mal_title) == (123, 12, "Example Anime")
+    assert session.get.call_count == 1
+
+
+@pytest.mark.parametrize("problem", ["no_owner", "wrong_tvdb", "wrong_episode",
+                                      "duplicate", "non_anime", "gap", "bad_date"])
+def test_sonarr_fast_path_refuses_inconsistent_context(tmp_path, problem):
+    from anime.sonarr import resolve_owned_sonarr_hint
+    video, show, rows, arr, factory = _sonarr_fixture()
+    if problem == "no_owner":
+        video.arr_instance_id = None
+    elif problem == "wrong_tvdb":
+        show["tvdbId"] = 43
+    elif problem == "wrong_episode":
+        video.sonarrEpisodeId = 999
+    elif problem == "duplicate":
+        rows.append(dict(rows[0]))
+    elif problem == "non_anime":
+        show["seriesType"] = "standard"
+    elif problem == "gap":
+        rows.pop(4)
+    elif problem == "bad_date":
+        rows[0]["airDate"] = None
+    arr.get.side_effect = [Mock(status_code=200, json=Mock(return_value=show)),
+                           Mock(status_code=200, json=Mock(return_value=rows))]
+    c, session = client(tmp_path, [])
+    assert resolve_owned_sonarr_hint(video, object(), None, None, c, client_factory=factory) is None
+    session.get.assert_not_called()
+    if problem == "no_owner":
+        factory.assert_not_called()

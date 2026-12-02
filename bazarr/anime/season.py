@@ -29,6 +29,7 @@ class SeasonPart:
     mal_id: int
     first: int
     last: int
+    mal_title: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,7 +100,9 @@ def resolve_season(local: LocalSeason, entries: tuple[MalSeason, ...]) -> Season
             end = start + current.episodes - 1
             if end > local.episode_count:
                 break
-            parts.append(SeasonPart(current.mal_id, start, end))
+            title = next((t.strip() for t in current.titles if isinstance(t, str)
+                          and 0 < len(t.strip()) <= 150 and t.isprintable()), None)
+            parts.append(SeasonPart(current.mal_id, start, end, title))
             if end == local.episode_count:
                 matches.append(tuple(parts))
                 break
