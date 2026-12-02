@@ -452,3 +452,34 @@ minimum score and provider-specific modifier not read. Existing provider
 score modifier is a possible explicit operator policy; do not inflate
 evidence matches or lower the global minimum without agreement.
 CI 46824837203 in progress at last check.
+
+
+### Provider score modifier and single-item Wanted proof, 2026-12-02
+
+Exact host ebfb0c0e16e2e574d5271e014cb1c2f87b3136cf and installed
+ANSI2 0.1.16 a319412fc523eac41cde6b0875433e54ea2170fb. Reused
+disposable RC6-based container, fresh SQLite, loopback Sonarr fixture,
+pinned crosswalks, no Jikan, no production volumes.
+Existing provider_score_modifiers setting, ANSI2 +20 percentage points,
+tested in memory only. Global minimum unchanged at 80% (288/360).
+Priority waterfall with no modifier: 221/360, no download. With +20:
+293/360, actual download; original and scored match sets unchanged,
+other provider modifier remained zero. No score weights or fabricated
+release matches. This is explicit provider preference, not evidence
+of synchronization. It also applies to manual-map ANSI2 candidates.
+Not a default change or persisted production setting.
+
+Single-item Wanted test called actual wanted_download_subtitles for
+fixture owner and episode 106 (Hell Mode S2E6) using a generated black
+test video, real installed provider, normal pool, file writing, and
+SQLite history. Initial harness omitted Socket.IO initialization, then
+used a memory cache lacking sync(); corrected to initialized local
+Socket.IO and application file cache. A subsequent assertion checked
+only SRT/ASS, while the actual saved original format was VTT. Final
+test exit 0: history action=1, provider=ansi2, score=293, actual file
+/tmp/Hell.Mode.S02E06.pl.vtt, 43054 bytes, 373 parsed dialogue events.
+Report is limited to single-item Wanted execution, not scheduler
+timing, production DB, actual video synchronization or global scan.
+All ephemeral media and database removed with the container.
+No production config changes. Reproducible local test script
+isolated-wanted-20261202.py contains fixture data only.
