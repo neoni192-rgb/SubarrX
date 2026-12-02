@@ -257,3 +257,36 @@ from those live reads, used actual ANSI network search/download, and parsed
 Live DB factory, actual automatic scheduler, UI/manual endpoint end-to-end,
 larger representative sample, sync quality and production deployment not
 verified. Previous host CI 46815922084 in progress when checked.
+
+
+### Twelve-series deterministic live sample, 2026-12-02
+
+Sonarr anime inventory 365; random seed 20261202, twelve series chosen
+from TVDB-sorted inventory, one randomly selected regular episode with
+a file per series. Initial exact host 23e53bec6 / ANSI2 a319412: 3 FOUND,
+1 EMPTY, 8 NO_HINT, summed per-case time 45.62s.
+Diagnostics of eight NO_HINT: direct AniBridge MAL candidates in all
+eight; five independently corroborated by MAL episode title/date;
+three episode checks NOT_FOUND or CONFLICT. Four season metadata
+lookups recovered on diagnostics, four still unavailable; subsequent
+single-ID requests for those four returned 200 and valid season data.
+Original transport/parse failure cause was not conclusively captured.
+Correction: after direct bridge episode and complete title/date evidence
+agree, failure of richer MAL season metadata must not discard that
+candidate: use a bounded Sonarr alias as discovery query. ANSI2 still
+requires exact explicit MAL ID. No relaxation of episode verification.
+Regression test explicitly injects JikanError for both season calls.
+194 focused resolver tests PASS.
+Same twelve exact episodes retested with updated host and unchanged
+provider: 7 FOUND (10 file candidates), 2 EMPTY, 3 UNVERIFIED, 0 NO_HINT;
+17.95s summed per-case time. All twelve had a search hint, nine admitted
+by host verification. Improvement is a combination of warmed Jikan
+cache/upstream recovery and code change; not a controlled cold-cache
+performance comparison or library-wide success estimate. Three refused:
+April Showers Bring May Flowers S1E2 (episode not listed in MAL evidence),
+My Daughter Left the Nest S1E2 and Rock Is a Lady's Modesty S1E11
+(title/date conflict at proposed coordinate). No files downloaded or
+production settings changed. Local reports: runtime-sample-20261202.json,
+runtime-sample-diagnostics-20261202.json, runtime-sample-retest-20261202.json.
+Next investigate EMPTY as search diagnostics, then alternative aliases
+without relaxing ID/episode checks; review conflicts separately.

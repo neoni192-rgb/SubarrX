@@ -379,3 +379,27 @@ def test_owned_sonarr_fallback_only_when_fast_path_fails():
     assert result is not None
     assert (result.hint.mal_id, result.hint.mal_episode, result.hint.mal_title) == (123, 3, "Second part")
     metadata.get.assert_called_once_with(123)
+
+
+
+def test_verified_episode_fallback_survives_unavailable_full_metadata():
+    from anime.sonarr import resolve_owned_sonarr_context
+    from anime.anibridge import BridgeTarget, BridgeEpisode
+    from anime.corroboration import MalEpisode, MalEpisodeList
+
+    video, show, rows, arr, factory = _sonarr_fixture()
+    rows[-1].update(tvdbId=900, title="A story")
+    arr.get.side_effect = [Mock(status_code=200, json=Mock(return_value=show)),
+                           Mock(status_code=200, json=Mock(return_value=rows))]
+    bridge = Mock()
+    bridge.season_ids.side_effect = [(123,), ()]
+    bridge.resolve.return_value.mal = BridgeTarget("CANDIDATE", BridgeEpisode(123, 3))
+    metadata = Mock()
+    metadata.get_season.side_effect = JikanError("unavailable")
+    metadata.get.return_value.evidence = MalEpisodeList(
+        123, (MalEpisode(3, ("A story",), date(2025, 1, 2)),), True)
+    result = resolve_owned_sonarr_context(video, None, bridge, None, metadata,
+                                          client_factory=factory, allow_fallback=True)
+    assert result is not None
+    assert (result.hint.mal_id, result.hint.mal_episode, result.hint.mal_title) == (123, 3, "Example Anime")
+    metadata.get.assert_called_once_with(123)

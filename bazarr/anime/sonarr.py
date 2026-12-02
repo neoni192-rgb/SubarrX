@@ -119,8 +119,15 @@ def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
                 mid, number = target.episode.catalogue_id, target.episode.episode
                 evidence = metadata.get(mid).evidence
                 if compare_mal_episode(official, evidence, mid, number)[0] == "CORROBORATED":
-                    entry = metadata.get_season(mid)
-                    title = next((t.strip() for t in entry.titles if isinstance(t, str)
+                    try:
+                        titles = metadata.get_season(mid).titles
+                    except JikanError:
+                        # The episode identity is already corroborated. The
+                        # title is only a discovery query; ANSI2 still checks
+                        # the explicit MAL ID. Do not lose a valid candidate
+                        # just because the richer metadata endpoint failed.
+                        titles = local.titles
+                    title = next((t.strip() for t in titles if isinstance(t, str)
                                   and 0 < len(t.strip()) <= 150 and t.isprintable()), None)
                     if title:
                         hint = AnimeSearchHint(tvdb, season, episode, mid, number, title)
