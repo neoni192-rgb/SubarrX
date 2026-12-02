@@ -159,3 +159,19 @@ Owner clarification: start from Sonarr TVDB ID and season, then MAL or AniList I
 - Real Windows worker subprocess using the current SubarrX runner and exact ANSI2 PR #4 source 96cd50699798d476557a0726ebdc4246133e1825 copied into a temporary bundle with a test-only consumer. Four automatic Sonarr -> MAL hints, actual ANSI title search and explicit MAL header links, episode detail checks using the existing provider episode_header_matches and detail_parent_consistent(strict=True), and presence of file links: 473460 S1E1 -> ANSI6524 (1 detail); 393478 S4E1 -> ANSI6526 (1); 371310 S2E15 -> MAL55888 E3 -> ANSI6031 (2); 465214 S1E1 -> ANSI6616 (1). Four FOUND responses, five detail pages with file links. No known ANSI URLs, maps_json, file-download requests, installed-provider mutation or media writes. The temporary consumer is not a released provider implementation.
 - No-hint and mismatched original episode probes returned UNSUPPORTED; normal search with empty maps_json still returned no candidates; worker health and shutdown succeeded. 10/10 selected host/worker protocol tests passed (7 new, 3 regression) in isolated Linux. Prior 191 resolver tests belong to previous HEAD. No production deployment. Previous commit 98cd87c9d CI run 46808604561 observed in progress. This does not constitute end-to-end ordinary search/download acceptance.
 - Provider handoff: consume optional schema-1 search_only hint with mal_title, mal_id and mal_episode, validate binding to original TVDB coordinates, use ANSI title search as discovery only, check explicit MAL link and detail parent/episode. Implement provider-side probe in its own repo; native candidate promotion and download revalidation require separate coordinated work. Do not copy the temporary scraper into SubarrX or treat the probe as download authorization.
+
+
+### ANSI2 declared group scoring correction, 2026-12-02
+
+Reported host scoring regression reproduced in 8 of 10 added cases before fix:
+generic update_matches interprets ANSI2 group-only release_info as a complete
+release, awarding absent year (90) and streaming service (1), and permitting
+partial group matches. Scope fix to registered host provider name ansi2;
+accept only a single bounded ASCII group token equal to the video group
+(case-insensitive); preserve original identifier matches and ignore display
+metadata. All other providers retain generic release parsing. No score-weight,
+threshold, provider package or production changes.
+Isolated release-scoring suite: before 8 FAIL / 10 PASS; after 18/18 PASS.
+Default raw scores for base series/season/episode: 220 without group,
+240 with exact group; 360 maximum, no modifier or HI preference. Native
+provider search/download integration remains separate.

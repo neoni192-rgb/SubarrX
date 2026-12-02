@@ -165,3 +165,53 @@ def test_display_metadata_cannot_replace_the_release_information_scoring_reads()
         f'reads; got {subtitle.release_info!r}')
     assert getattr(subtitle, "release", None) == "pretty label", (
         'genuinely cosmetic display keys must still come through')
+
+
+
+@pytest.mark.parametrize("release_info,video_group,expected", [
+    ("SubsPlease", "subsplease", True),
+    ("Erai-raws", "Erai-raws", True),
+    ("Judas", "Judas", True),
+    ("Judas", "SubsPlease", False),
+    ("Erai-raws", "Erai", False),
+    ("SubsPlease", None, False),
+    ("Show.S01E01.2160p.WEB-DL.DDP5.1.H.265-NTb", "NTb", False),
+    ("SubsPlease\nJudas", "SubsPlease", False),
+    ("", "SubsPlease", False),
+])
+def test_ansi2_group_declaration_only_scores_exact_group(release_info, video_group, expected):
+    from provider_hub.protocol import candidate_from_worker
+    from subliminal_patch.score import ComputeScore
+
+    video = _video()
+    video.original_series = True
+    video.release_group = video_group
+    video.streaming_service = None
+    base = {"series", "season", "episode"}
+    subtitle = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test",
+        "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": sorted(base), "release_info": release_info,
+        "display": {"declared_sync_group": video_group, "release": VIDEO_RELEASE},
+    })
+    matches = subtitle.get_matches(video)
+    assert matches == base | ({"release_group"} if expected else set())
+    assert subtitle.matches == matches
+    scorer = ComputeScore()
+    scorer.modifier = None
+    scorer.ai_translated_penalty = None
+    assert scorer(matches, subtitle, video)[0] == (240 if expected else 220)
+    assert subtitle.get_matches(video) == base | ({"release_group"} if expected else set())
+
+
+def test_ansi2_group_only_does_not_change_other_hub_providers():
+    from provider_hub.protocol import candidate_from_worker
+
+    video = _video()
+    subtitle = candidate_from_worker("anotherhub", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "eng"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": ["series", "season", "episode"], "release_info": VIDEO_RELEASE,
+    })
+    assert {"source", "resolution", "release_group"} <= subtitle.get_matches(video)

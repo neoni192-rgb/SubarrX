@@ -81,7 +81,16 @@ class HubWorkerSubtitle(Subtitle):
             self._worker_matches = base
         matches = set(base)
         release_info = getattr(self, "release_info", None)
-        if release_info:
+        if self.provider_name == "ansi2":
+            # ANSI2 supplies a single declared sync group, not a release name.
+            # Guessit would infer absent year/streaming metadata as matches and
+            # allow partial group matches. Only exact group evidence belongs here.
+            video_group = getattr(video, "release_group", None)
+            if (isinstance(release_info, str) and isinstance(video_group, str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", release_info)
+                    and release_info.casefold() == video_group.strip().casefold()):
+                matches.add("release_group")
+        elif release_info:
             try:
                 from subliminal_patch.providers.utils import update_matches
 
