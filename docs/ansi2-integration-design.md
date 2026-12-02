@@ -355,3 +355,34 @@ Report runtime-sample-no-jikan-20261202.json outside media library.
 No production changes, no provider changes, no downloaded files.
 Next improve no-Jikan coverage with alternative bounded metadata evidence
 and test actual runtime download under the local policy before activation.
+
+
+### No-Jikan whole-season agreement fallback, 2026-12-02
+
+Previous exact HEAD 1afefa578d6fe1739c7cc9cb64326848879ad441 CI
+46821530494 SUCCESS. Five previously unverified sample coordinates were
+diagnosed against live Sonarr and pinned snapshots. Four default-placement
+seasons agree at every official coordinate: All-Works Maid 12, Demon Sword
+Master 12, Hell Mode S2 13, Kingdom S3 26 (63 total). Girls und Panzer S1
+remains ambiguous: unknown_catalogue_part for all twelve coordinates.
+
+Keep strict stated mapping first. For default placements permit a bounded
+whole-season consistency check (1-100 regular contiguous episodes), requiring
+unique official TVDB episode IDs, animap candidate or stated mapping for each
+official ID, direct AniBridge MAL and AniList agreement, equal MAL/AniList
+episode positions and no duplicated MAL target. Unknown or conflicting parts
+remain blocked. The immutable owner context records this local policy result;
+download revalidation repeats owner lookup and mapping checks. This is
+crosswalk consistency, not independent source corroboration. No new service,
+no changes to optional Jikan fallback, no production or download changes.
+
+203 resolver tests PASS, including missing/duplicate IDs, conflicting
+part/number, unknown part, repeated target and changed owner evidence.
+Same twelve live Sonarr episodes, metadata=None, actual ANSI2 search:
+8 FOUND (9 files), 3 EMPTY, 1 UNVERIFIED, 11/12 admitted. 19.81 seconds
+summed case times. No Jikan requests. No file downloads. Report
+runtime-sample-no-jikan-season-20261202.json outside media library.
+Compared with previous no-Jikan sample: admission 7 -> 11, FOUND 5 -> 8.
+Not a library-wide coverage estimate or controlled speed benchmark.
+Next: investigate unknown catalogue part without weakening ambiguous
+mapping handling, then exercise actual download with no Jikan.

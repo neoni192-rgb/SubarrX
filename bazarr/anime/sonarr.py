@@ -64,6 +64,7 @@ def _season_context(show, rows, series, tvdb, season, episode, episode_id):
 class OwnedAnimeResolution:
     hint: AnimeSearchHint
     official: OfficialEpisode | None
+    season_agreement: bool = False
 
 
 def strict_crosswalk_agrees(official, hint, bridge, animap):
@@ -90,6 +91,41 @@ def strict_crosswalk_agrees(official, hint, bridge, animap):
             == (al.catalogue_id, al.episode)
             and (mal.catalogue_id, mal.episode) == (hint.mal_id, hint.mal_episode)
             and al.episode == mal.episode)
+
+
+def default_season_agrees(tvdb, season, rows, local, bridge, animap):
+    """Bounded local policy for default placements: require whole-season agreement.
+
+    This is consistency of two snapshots and official Sonarr coordinates, not
+    independent proof. Never use it to bypass unknown or conflicting parts.
+    """
+    if bridge is None or animap is None or not 1 <= local.episode_count <= 100:
+        return False
+    selected = [r for r in rows if r["seasonNumber"] == season]
+    if len(selected) != local.episode_count:
+        return False
+    ids = set()
+    targets = set()
+    for row in selected:
+        eid, ep = row.get("tvdbId"), row["episodeNumber"]
+        if not _positive(eid) or eid in ids:
+            return False
+        ids.add(eid)
+        base = animap.catalogue_candidate(tvdb, season, ep, tvdb_episode_id=eid)
+        other = bridge.resolve(tvdb, season, ep)
+        if (base.status not in ("MAPPED", "CANDIDATE") or base.catalogue is None
+                or other.status != "CANDIDATE"):
+            return False
+        al, mal = other.anilist.episode, other.mal.episode
+        if (al is None or mal is None or base.catalogue.mal_ids != (mal.catalogue_id,)
+                or (base.catalogue.anilist_id, base.catalogue.anilist_episode)
+                != (al.catalogue_id, al.episode) or al.episode != mal.episode):
+            return False
+        target = (mal.catalogue_id, mal.episode)
+        if target in targets:
+            return False
+        targets.add(target)
+    return True
 
 
 def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
@@ -145,7 +181,11 @@ def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
             if target.status == "CANDIDATE" and target.episode is not None and title:
                 direct = AnimeSearchHint(tvdb, season, episode, target.episode.catalogue_id,
                                          target.episode.episode, title)
-                if metadata is None or strict_crosswalk_agrees(official, direct, bridge, animap):
+                if strict_crosswalk_agrees(official, direct, bridge, animap):
+                    return OwnedAnimeResolution(direct, official)
+                if default_season_agrees(tvdb, season, rows, local, bridge, animap):
+                    return OwnedAnimeResolution(direct, official, season_agreement=True)
+                if metadata is None:
                     return OwnedAnimeResolution(direct, official)
         if metadata is None:
             return None

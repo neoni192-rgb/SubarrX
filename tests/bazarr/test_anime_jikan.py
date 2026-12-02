@@ -452,3 +452,58 @@ def test_runtime_without_jikan_uses_strict_local_mapping(monkeypatch):
     monkeypatch.setattr("anime.runtime._load_runtime", loader)
     assert configured_runtime() is runtime
     loader.assert_called_once_with("/snapshots", "bridge", "animap", None)
+
+
+
+@pytest.mark.parametrize("problem", [None, "missing_id", "duplicate_id", "wrong_id",
+                                      "different_part", "different_number", "unknown_part",
+                                      "duplicate_target"])
+def test_default_season_local_agreement_without_jikan(problem):
+    from anime.runtime import AnimeRuntime, owner_key
+    from anime.anibridge import BridgeTarget, BridgeEpisode, BridgeResolution
+    from anime.resolver import CatalogueEpisode, CatalogueResolution
+
+    video, show, rows, arr, factory = _sonarr_fixture()
+    for row in rows:
+        row.update(tvdbId=900 + row["episodeNumber"], title="A story")
+    if problem == "missing_id":
+        rows[1].pop("tvdbId")
+    if problem == "duplicate_id":
+        rows[1]["tvdbId"] = rows[0]["tvdbId"]
+    arr.get.side_effect = lambda path, **kwargs: Mock(
+        status_code=200, json=Mock(return_value=rows if path.endswith("/episode") else show))
+    bridge = Mock()
+
+    def bridge_result(tvdb, season, ep):
+        number = 1 if problem == "duplicate_target" and ep == 2 else ep
+        return BridgeResolution(
+            "CANDIDATE", "direct", "sha", BridgeTarget("CANDIDATE", BridgeEpisode(456, number)),
+            BridgeTarget("CANDIDATE", BridgeEpisode(123, number)))
+
+    bridge.resolve.side_effect = bridge_result
+    animap = Mock()
+    animap.resolve_catalogue.return_value = CatalogueResolution(
+        "AMBIGUOUS", "default_season_placement", "sha")
+
+    def candidate(tvdb, season, ep, *, tvdb_episode_id):
+        assert tvdb_episode_id == 900 + ep
+        if problem in ("wrong_id", "unknown_part") and ep == 2:
+            return CatalogueResolution("CONFLICT" if problem == "wrong_id" else "AMBIGUOUS",
+                                       problem, "sha")
+        mid = 999 if problem == "different_part" and ep == 2 else 123
+        number = 1 if problem == "duplicate_target" and ep == 2 else ep
+        if problem == "different_number" and ep == 2:
+            number += 1
+        return CatalogueResolution("CANDIDATE", "requires_episode_corroboration", "sha",
+                                   catalogue=CatalogueEpisode(456, number, (mid,)))
+
+    animap.catalogue_candidate.side_effect = candidate
+    runtime = AnimeRuntime(bridge, animap, None, None, client_factory=factory)
+    context = runtime.resolve(video)
+    assert context is not None
+    assert runtime.verify(context) is (problem is None)
+    if problem is None:
+        assert context.season_agreement
+        assert runtime.revalidate(owner_key(video), context.hint, context.official) == context
+        rows[1]["tvdbId"] = rows[0]["tvdbId"]
+        assert runtime.revalidate(owner_key(video), context.hint, context.official) is None

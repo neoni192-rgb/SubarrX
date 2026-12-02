@@ -77,12 +77,14 @@ class AnimeRuntime:
         try:
             if strict_crosswalk_agrees(official, h, self.bridge, self.animap):
                 return True
-            if self.metadata is None:
-                return False
             target = self.bridge.resolve(h.tvdb_series_id, h.season, h.episode).mal
             if (target.status != "CANDIDATE" or target.episode is None
                     or (target.episode.catalogue_id, target.episode.episode)
                     != (h.mal_id, h.mal_episode)):
+                return False
+            if context.season_agreement is True:
+                return True
+            if self.metadata is None:
                 return False
             evidence = self.metadata.get(h.mal_id).evidence
             return compare_mal_episode(context.official, evidence, h.mal_id,
