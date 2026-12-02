@@ -175,3 +175,27 @@ Isolated release-scoring suite: before 8 FAIL / 10 PASS; after 18/18 PASS.
 Default raw scores for base series/season/episode: 220 without group,
 240 with exact group; 360 maximum, no modifier or HI preference. Native
 provider search/download integration remains separate.
+
+
+### Native standard worker listing, 2026-12-02
+
+ANSI2 PR #6 0.1.14 candidate: f99318510da360433729ae9533e337f7378882b0. Reuses MAL hint detail
+discovery in ordinary search, returns per-file schema-3 search_only results.
+Valid manual mapping keeps existing schema-2 semantics; conflicting explicit
+maps for the same season cannot fall through. Host HubProxyProvider.list_subtitles
+accepts an explicit hint only on an isolated ANSI2 proxy without admission
+callback. Schema-3 responses require exact echo of sent hint and purpose; ordinary
+pool receives none, and download_subtitle rejects schema-3 before worker request.
+No new provider config or production activation.
+
+Real Windows native worker search (empty maps_json, four automatic Sonarr inputs)
+yielded five candidates: TVDB473460 S1E1 1, 393478 S4E1 1, 371310 S2E15 2,
+465214 S1E1 1. Host candidate_from_worker and ComputeScore in isolated Linux
+scored actual Sonarr groups Onalrie, Onalrie, ASW, Trix respectively: 220/360
+for all five. Tokyo Revengers declared Judas; synthetic matching group
+240, mismatching group 220. No media or subtitle file download. Live test
+before final provider explicit-map conflict refinement (only nonempty maps
+affected). 27 selected host tests PASS; provider 399 run / 395 PASS / 4 SKIP.
+Prior scoring commit 2c8994aa CI run 46814554299 still in progress when checked.
+Next: a controlled selected-file download with fresh host-owned evidence;
+do not silently promote schema-3 search-only payloads.

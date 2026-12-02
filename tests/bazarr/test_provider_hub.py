@@ -8549,3 +8549,40 @@ def test_anime_probe_worker_dispatch():
     probe.assert_called_once_with(video=video, languages=payload["languages"], config={})
     assert _handle(provider, "probe_anime", {})["status"] == "UNSUPPORTED"
     assert probe.call_count == 1
+
+
+
+def test_ansi2_native_search_hint_isolated_listing_and_download_guard():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from anime.search_hint import AnimeSearchHint
+    from provider_hub.registry import HubProxyProvider
+    from subliminal_patch.exceptions import SubtitleCandidateRejected
+
+    class ANSIProxy(HubProxyProvider):
+        provider_name = "ansi2"
+
+    video = Episode("/media/show.mkv", "Show", 2, 15)
+    video.series_tvdb_id = 42
+    hint = AnimeSearchHint(42, 2, 15, 123, 3, "Second part")
+    payload = {"schema": 3, "provider": "ansi2", "purpose": "search_only",
+               "hint": hint.for_video({"kind": "episode", "series_tvdb_id": 42,
+                                       "season": 2, "episode": 15})}
+    worker = Mock()
+    worker.request.return_value = SimpleNamespace(payload={"candidates": [{
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": payload, "matches": ["series", "season", "episode"],
+    }]}, events=[])
+    proxy = ANSIProxy(worker_client=worker)
+    assert proxy.list_subtitles(video, {Language("pol")}) == []
+    rows = proxy.list_subtitles(video, {Language("pol")}, anime_search_hint=hint)
+    assert len(rows) == 1
+    assert worker.request.call_args.args[0] == "search"
+    assert worker.request.call_args.args[1]["video"]["anime_search_hint"] == payload["hint"]
+    with pytest.raises(SubtitleCandidateRejected):
+        proxy.download_subtitle(rows[0])
+    assert worker.request.call_count == 2
+    proxy.admit = lambda: True
+    with pytest.raises(ValueError):
+        proxy.list_subtitles(video, {Language("pol")}, anime_search_hint=hint)
+    assert worker.request.call_count == 2

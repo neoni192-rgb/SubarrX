@@ -195,7 +195,10 @@ class HubProxyProvider(Provider):
         }, timeout=min(90.0, self._request_timeout()))
         return anime_probe_result(result.payload)
 
-    def list_subtitles(self, video, languages):
+    def list_subtitles(self, video, languages, *, anime_search_hint=None):
+        # Explicit isolated listing only. The pool does not supply hints yet.
+        if anime_search_hint is not None and (self.admit is not None or self.provider_name != "ansi2"):
+            raise ValueError("anime hint listing requires an isolated ANSI2 worker")
         timeout = self._request_timeout()
         status_generation = runtime_status.generation(self.provider_name)
         status_configuration_generation = runtime_status.configuration_generation(
@@ -204,7 +207,7 @@ class HubProxyProvider(Provider):
         request = {
             "provider": self.provider_name,
             "config": self.config,
-            "video": video_to_payload(video),
+            "video": video_to_payload(video, anime_search_hint=anime_search_hint),
             "languages": [language_to_payload(item) for item in languages],
         }
         result = self._gated_request("search", request, timeout)
@@ -217,6 +220,12 @@ class HubProxyProvider(Provider):
         subtitles = []
         for item in result.payload.get("candidates", []):
             subtitle = candidate_from_worker(self.provider_name, item)
+            if self.provider_name == "ansi2" and subtitle.provider_payload.get("schema") == 3:
+                # A search-only candidate must never enter an ordinary pool.
+                sent_hint = request["video"].get("anime_search_hint")
+                if (sent_hint is None or subtitle.provider_payload.get("hint") != sent_hint
+                        or subtitle.provider_payload.get("purpose") != "search_only"):
+                    continue
             # Request context belongs to this candidate, separate from provider
             # display metadata and opaque payloads used for scoring and download.
             subtitle._requested_archive_context = {
@@ -228,6 +237,9 @@ class HubProxyProvider(Provider):
         return subtitles
 
     def download_subtitle(self, subtitle):
+        if self.provider_name == "ansi2" and subtitle.provider_payload.get("schema") == 3:
+            from subliminal_patch.exceptions import SubtitleCandidateRejected
+            raise SubtitleCandidateRejected("ANSI2 search-only candidate is not approved for download")
         timeout = self._request_timeout()
         status_generation = runtime_status.generation(self.provider_name)
         status_configuration_generation = runtime_status.configuration_generation(
