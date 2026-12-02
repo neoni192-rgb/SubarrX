@@ -49,10 +49,11 @@ def _season_context(show, rows, series, tvdb, season, episode, episode_id):
     aliases = [title]
     alternate = show.get("alternateTitles", [])
     if isinstance(alternate, list):
-        for row in alternate:
+        aliases.extend(
+            row["title"] for row in alternate
             if (isinstance(row, dict) and row.get("seasonNumber") in (None, -1, season)
-                    and isinstance(row.get("title"), str) and row["title"].strip()):
-                aliases.append(row["title"])
+                and isinstance(row.get("title"), str) and row["title"].strip())
+        )
     return LocalSeason(tuple(dict.fromkeys(aliases)), premiere, len(selected), True)
 
 
