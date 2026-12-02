@@ -402,3 +402,53 @@ def test_verified_episode_fallback_survives_unavailable_full_metadata():
     assert result is not None
     assert (result.hint.mal_id, result.hint.mal_episode, result.hint.mal_title) == (123, 3, "Example Anime")
     metadata.get.assert_called_once_with(123)
+
+
+
+def test_runtime_without_jikan_uses_strict_local_mapping(monkeypatch):
+    from anime.runtime import AnimeRuntime, configured_runtime, owner_key
+    from anime.anibridge import BridgeTarget, BridgeEpisode, BridgeResolution
+    from anime.resolver import CatalogueEpisode, CatalogueResolution
+
+    video, show, rows, arr, factory = _sonarr_fixture()
+    rows[-1].update(tvdbId=900, title="A story")
+    arr.get.side_effect = lambda path, **kwargs: Mock(
+        status_code=200, json=Mock(return_value=rows if path.endswith("/episode") else show))
+    bridge = Mock()
+    bridge.resolve.return_value = BridgeResolution(
+        "CANDIDATE", "direct", "sha", BridgeTarget("CANDIDATE", BridgeEpisode(456, 3)),
+        BridgeTarget("CANDIDATE", BridgeEpisode(123, 3)))
+    animap = Mock()
+    animap.resolve_catalogue.return_value = CatalogueResolution(
+        "MAPPED", "single_catalogue_part", "sha", catalogue=CatalogueEpisode(456, 3, (123,)))
+    runtime = AnimeRuntime(bridge, animap, None, None, client_factory=factory)
+    context = runtime.resolve(video)
+    assert context is not None
+    assert (context.hint.mal_id, context.hint.mal_episode, context.hint.mal_title) == (123, 3, "Example Anime")
+    assert runtime.verify(context)
+    assert runtime.revalidate(owner_key(video), context.hint, context.official) == context
+    assert animap.resolve_catalogue.call_args.kwargs == {"tvdb_episode_id": 900}
+    # A default placement or a different catalogue coordinate is not enough.
+    animap.resolve_catalogue.return_value = CatalogueResolution(
+        "CANDIDATE", "default", "sha", catalogue=CatalogueEpisode(456, 3, (123,)))
+    assert not runtime.verify(context)
+    animap.resolve_catalogue.return_value = CatalogueResolution(
+        "MAPPED", "single_catalogue_part", "sha", catalogue=CatalogueEpisode(456, 4, (123,)))
+    assert not runtime.verify(context)
+    animap.resolve_catalogue.return_value = CatalogueResolution(
+        "MAPPED", "single_catalogue_part", "sha", catalogue=CatalogueEpisode(456, 3, (123,)))
+    optional = Mock()
+    runtime.metadata = optional
+    assert runtime.resolve(video) == context
+    assert runtime.verify(context)
+    optional.get.assert_not_called()
+    optional.get_season.assert_not_called()
+    monkeypatch.setenv("SUBARRX_ANIME_RESOLVER_ENABLED", "1")
+    monkeypatch.setenv("SUBARRX_ANIME_RESOLVER_DIR", "/snapshots")
+    monkeypatch.setenv("SUBARRX_ANIBRIDGE_SHA256", "bridge")
+    monkeypatch.setenv("SUBARRX_ANIMAP_SHA256", "animap")
+    monkeypatch.delenv("SUBARRX_ANIME_JIKAN_URL", raising=False)
+    loader = Mock(return_value=runtime)
+    monkeypatch.setattr("anime.runtime._load_runtime", loader)
+    assert configured_runtime() is runtime
+    loader.assert_called_once_with("/snapshots", "bridge", "animap", None)

@@ -324,3 +324,34 @@ diagnostic-only matches before changing download admission.
 CI 46817915766: backend core failed solely Ruff F401 unused
 types.SimpleNamespace import in test_owned_sonarr_fallback_only_when_fast_path_fails;
 other substantive jobs succeeded. Removed that import; no runtime behavior change.
+
+
+### Jikan optional, local crosswalk first, 2026-12-02
+
+User direction: do not require Jikan. SUBARRX_ANIME_JIKAN_URL is optional.
+Runtime still requires explicitly enabled host configuration and SHA-pinned
+local AniBridge and animap datasets. Direct finite MAL coordinate and Sonarr
+title are used first. For automatic candidate admission without Jikan require
+strict stated animap placement with the actual official TVDB episode ID,
+single MAL identity, agreement with direct AniBridge on AniList identity
+and coordinate, plus equal explicit MAL/AniList episode numbering. This is
+a deliberately limited local mapping policy, not independent source
+corroboration; snapshot sources may overlap. Native ANSI2 still checks explicit
+MAL header, detail parent, episode and selected file. Revalidate before download.
+If local admission does not succeed, Jikan may be configured as optional
+fallback; never required for resolver startup. With no Jikan, uncertain or
+default placements remain unverified. No new required metadata service.
+
+195 focused resolver tests passed, including missing Jikan configuration,
+strict versus default or mismatched placement, revalidation, and no calls
+to optional Jikan for agreed local coordinates. Live same twelve Sonarr
+episode sample with metadata=None (zero Jikan requests), actual native
+ANSI2 catalogue search: twelve hints, seven admitted, five FOUND, two EMPTY,
+five UNVERIFIED. Summed per-case duration 9.81s. Five FOUND include April
+Showers S1E2 and Rock Is a Lady's Modesty S1E11 (previously diagnostic-only);
+four formerly FOUND via Jikan are now unverified without it. This is not
+coverage equivalence, a cold-cache benchmark, or an end-to-end download test.
+Report runtime-sample-no-jikan-20261202.json outside media library.
+No production changes, no provider changes, no downloaded files.
+Next improve no-Jikan coverage with alternative bounded metadata evidence
+and test actual runtime download under the local policy before activation.

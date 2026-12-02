@@ -66,8 +66,34 @@ class OwnedAnimeResolution:
     official: OfficialEpisode | None
 
 
+def strict_crosswalk_agrees(official, hint, bridge, animap):
+    """Conservative local mapping policy, not independent episode metadata.
+
+    Require the official TVDB episode ID in a stated animap placement,
+    agreeing AniList coordinates and a single MAL identity, and a direct
+    finite MAL range. Divergent catalogue numbering needs more evidence.
+    """
+    if official is None or bridge is None or animap is None:
+        return False
+    if (official.series_id, official.season, official.episode) != (
+            hint.tvdb_series_id, hint.season, hint.episode):
+        return False
+    base = animap.resolve_catalogue(official.series_id, official.season, official.episode,
+                                    tvdb_episode_id=official.episode_id)
+    other = bridge.resolve(official.series_id, official.season, official.episode)
+    if base.status != "MAPPED" or base.catalogue is None or other.status != "CANDIDATE":
+        return False
+    al, mal = other.anilist.episode, other.mal.episode
+    return (al is not None and mal is not None
+            and base.catalogue.mal_ids == (hint.mal_id,)
+            and (base.catalogue.anilist_id, base.catalogue.anilist_episode)
+            == (al.catalogue_id, al.episode)
+            and (mal.catalogue_id, mal.episode) == (hint.mal_id, hint.mal_episode)
+            and al.episode == mal.episode)
+
+
 def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
-                                 client_factory=None, allow_fallback=False):
+                                 client_factory=None, allow_fallback=False, prefer_crosswalk=False):
     """Read the exact owning Sonarr instance; no default-instance substitution.
 
     This opt-in adapter is not yet registered as a runtime refiner. It uses
@@ -112,6 +138,17 @@ def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
                                            row["title"], date.fromisoformat(row["airDate"]))
         except (KeyError, ValueError, TypeError):
             pass
+        if (prefer_crosswalk or metadata is None) and official is not None and bridge is not None:
+            target = bridge.resolve(tvdb, season, episode).mal
+            title = next((t.strip() for t in local.titles if isinstance(t, str)
+                          and 0 < len(t.strip()) <= 150 and t.isprintable()), None)
+            if target.status == "CANDIDATE" and target.episode is not None and title:
+                direct = AnimeSearchHint(tvdb, season, episode, target.episode.catalogue_id,
+                                         target.episode.episode, title)
+                if metadata is None or strict_crosswalk_agrees(official, direct, bridge, animap):
+                    return OwnedAnimeResolution(direct, official)
+        if metadata is None:
+            return None
         hint = resolve_search_hint(tvdb, season, episode, local, bridge, animap, metadata)
         if hint is None and allow_fallback and official is not None and bridge is not None:
             target = bridge.resolve(tvdb, season, episode).mal

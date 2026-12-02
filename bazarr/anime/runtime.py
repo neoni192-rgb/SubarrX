@@ -1,7 +1,7 @@
 """Opt-in owner-scoped anime resolution shared by Provider Hub.
 
 No automatic metadata download or global network activity at startup.
-Operator supplies pinned local crosswalks and an existing Jikan endpoint.
+Operator supplies pinned local crosswalks. Jikan is optional.
 """
 from functools import lru_cache
 import logging
@@ -14,7 +14,7 @@ from .anibridge import AniBridgeEpisodeIndex
 from .corroboration import compare_mal_episode
 from .jikan import JikanEpisodeClient, JikanError
 from .resolver import AnimeEpisodeIndex, MAX_DATASET_BYTES
-from .sonarr import resolve_owned_sonarr_context
+from .sonarr import resolve_owned_sonarr_context, strict_crosswalk_agrees
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ class AnimeRuntime:
         try:
             return resolve_owned_sonarr_context(
                 video, self.database, self.bridge, self.animap, self.metadata,
-                client_factory=self.client_factory, allow_fallback=True)
+                client_factory=self.client_factory, allow_fallback=True, prefer_crosswalk=True)
         except Exception as exc:
             logger.warning("Anime owner metadata unavailable (%s)", type(exc).__name__)
             return None
@@ -75,6 +75,10 @@ class AnimeRuntime:
                 h.tvdb_series_id, h.season, h.episode):
             return False
         try:
+            if strict_crosswalk_agrees(official, h, self.bridge, self.animap):
+                return True
+            if self.metadata is None:
+                return False
             target = self.bridge.resolve(h.tvdb_series_id, h.season, h.episode).mal
             if (target.status != "CANDIDATE" or target.episode is None
                     or (target.episode.catalogue_id, target.episode.episode)
@@ -110,7 +114,8 @@ def _load_runtime(directory, bridge_sha, animap_sha, endpoint):
     bridge = AniBridgeEpisodeIndex.from_bytes(_read_dataset(root / "anibridge.json"), bridge_sha)
     animap = AnimeEpisodeIndex.from_bytes(_read_dataset(root / "animap.json"), animap_sha)
     from app.database import database
-    return AnimeRuntime(bridge, animap, JikanEpisodeClient(endpoint, root / "cache"), database)
+    metadata = JikanEpisodeClient(endpoint, root / "cache") if endpoint else None
+    return AnimeRuntime(bridge, animap, metadata, database)
 
 
 def configured_runtime():
@@ -119,11 +124,11 @@ def configured_runtime():
         return None
     values = tuple(os.environ.get(k) for k in (
         "SUBARRX_ANIME_RESOLVER_DIR", "SUBARRX_ANIBRIDGE_SHA256",
-        "SUBARRX_ANIMAP_SHA256", "SUBARRX_ANIME_JIKAN_URL"))
+        "SUBARRX_ANIMAP_SHA256"))
     if not all(values):
         return None
     try:
-        return _load_runtime(*values)
+        return _load_runtime(*values, os.environ.get("SUBARRX_ANIME_JIKAN_URL"))
     except (OSError, ValueError, TypeError, JikanError):
         logger.warning("Anime resolver unavailable: local snapshot or endpoint configuration invalid")
         return None
