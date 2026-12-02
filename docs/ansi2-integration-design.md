@@ -199,3 +199,27 @@ affected). 27 selected host tests PASS; provider 399 run / 395 PASS / 4 SKIP.
 Prior scoring commit 2c8994aa CI run 46814554299 still in progress when checked.
 Next: a controlled selected-file download with fresh host-owned evidence;
 do not silently promote schema-3 search-only payloads.
+
+
+### Controlled native selected-file download pilot, 2026-12-02
+
+ANSI2 PR #6 0.1.15 5b764f9b046bb3cf1d79c7fae3d87eccf4c74637. Optional worker download_anime_pilot
+requires BAZARR_PROVIDER_HUB_ANIME_PILOT=1 in the isolated process. Normal
+download and pool guards unchanged. Explicit local caller revalidated owner,
+TVDB series/episode, direct bridge MAL coordinate and fresh Jikan complete
+episode-list title/date. Native provider repeats discovery and exact selected
+detail/file check; only standalone subtitle formats accepted. Host verification
+is still a pilot caller, not a production authorization service.
+Preflight 465214 S1E1 and 371310 S2E15 corroborated; 393478 S4E1 MAL episode
+not listed, 473460 S1E1 title/date conflict (not downloaded). Chose 465214 S1E1.
+Fresh isolated Jikan cache, CORROBORATED; native worker search selected
+ansi2-75235-135343-pol, normal download rejected, isolated download succeeded.
+SHA256 0b05b8ed271f88857909bb7fe11ca38820e0c7ce6433e2f577c2389b98f4bee6;
+40295 bytes SRT, isolated pysubs2 parse 358 non-comment events,
+last end 1429300ms. Test file and report in local controlled-download-20261202
+folder outside media library. No synchronization or translation-quality claim.
+28 selected host tests PASS; 401 provider tests run / 397 PASS / 4 SKIP;
+manifest PASS. Previous scoring CI 46814554299 cancelled, listing CI
+46815224418 in progress on check. No production config, runtime or media changes.
+Next: integrate a normal runtime-owned selection and revalidation path with
+bounded fallback, rather than enable the pilot environment on production.

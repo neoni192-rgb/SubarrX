@@ -165,6 +165,17 @@ def _handle(provider, op, payload):
             raise ValueError("anime probe must return an object")
         # A diagnostic is never a regular subtitle candidate or download payload.
         return {key: result.get(key) for key in ("status", "anime_id", "detail_count")}
+    if op == "download_anime_pilot":
+        if os.environ.get("BAZARR_PROVIDER_HUB_ANIME_PILOT") != "1":
+            raise ValueError("Isolated anime download pilot not enabled")
+        download = getattr(provider, "download_anime_pilot", None)
+        if not callable(download):
+            raise ValueError("Provider does not implement anime download pilot")
+        result = download(video=payload.get("video") or {},
+                          provider_payload=payload.get("provider_payload") or {},
+                          language=payload.get("language") or {},
+                          config=payload.get("config") or {})
+        return _content_payload(result)
     if op == "download":
         result = provider.download(
             provider_payload=payload.get("provider_payload") or {},

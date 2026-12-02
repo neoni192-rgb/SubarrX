@@ -8586,3 +8586,22 @@ def test_ansi2_native_search_hint_isolated_listing_and_download_guard():
     with pytest.raises(ValueError):
         proxy.list_subtitles(video, {Language("pol")}, anime_search_hint=hint)
     assert worker.request.call_count == 2
+
+
+
+def test_anime_download_pilot_disabled_by_default(monkeypatch):
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    from provider_hub.worker_runner import _handle
+
+    provider = SimpleNamespace(download_anime_pilot=Mock(return_value=b"fixture"))
+    monkeypatch.delenv("BAZARR_PROVIDER_HUB_ANIME_PILOT", raising=False)
+    with pytest.raises(ValueError, match="not enabled"):
+        _handle(provider, "download_anime_pilot", {})
+    provider.download_anime_pilot.assert_not_called()
+    monkeypatch.setenv("BAZARR_PROVIDER_HUB_ANIME_PILOT", "1")
+    payload = {"video": {"episode": 1}, "provider_payload": {"schema": 3},
+               "language": {"alpha3": "pol"}, "config": {}}
+    response = _handle(provider, "download_anime_pilot", payload)
+    provider.download_anime_pilot.assert_called_once_with(**payload)
+    assert response["content_b64"] == "Zml4dHVyZQ=="
