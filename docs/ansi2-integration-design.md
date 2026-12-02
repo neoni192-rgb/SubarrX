@@ -416,3 +416,39 @@ label alone or alter pinned source data. Keep unverified in no-Jikan
 automatic admission pending explicit additional mapping evidence.
 No need to block deployment preparation on one unresolved case;
 candidate rollout still requires CI and isolated production-like checks.
+
+
+### Isolated installation and automatic selection preflight, 2026-12-02
+
+Exact host 33606b6008a9de97737979942425d64b28b072aa and ANSI2 0.1.16
+a319412fc523eac41cde6b0875433e54ea2170fb. Production RC6 healthy,
+both PRs draft. Tested in disposable RC6-based container, candidate
+source mounted read-only, fresh SQLite database and configuration,
+pinned snapshots, no production volumes or media mounts, no Jikan.
+Live Sonarr factory test not completed: initial direct Python launch
+lacked SZ_USER_AGENT and subsequent credential-transfer attempt was
+blocked. Did not bypass that restriction. Instead used a loopback
+Sonarr HTTP fixture (episode coordinates derived from pinned snapshot,
+not independent evidence), real ArrInstanceRepository, real database
+session, client_for_instance, database refiner, configured_runtime.
+No mocked provider class or worker. Local package staged with official
+stage_install_local, dependency validation, activated and registered.
+Installed native provider searched and downloaded Hell Mode S2E6:
+43054 raw bytes, 373 events, SHA256 identical to preceding test.
+Local test script isolated-fixture-install-20261202.py contains no
+production credentials. Full release image, live production database
+and scheduler not tested.
+
+Automatic selection preflight: same fixture and actual installed
+provider using SZProviderPool and core_persistent.download_best_subtitles.
+Default fresh-config series minimum 80% = 288/360; candidate had raw
+221/360 including HI preference point, no release group; rejected
+by minimum score. Explicit test-only minimum 60% = 216/360: same
+candidate selected and downloaded (pool-processed SHA256
+ccf4e0ad9ae251cdc9da3a61ca4176627c5b7c47b53003bd37f2c40e1c1474aa).
+No threshold settings persisted, no production changes. This proves
+selection behavior, not a scheduler/Wanted end-to-end pass. Production
+minimum score and provider-specific modifier not read. Existing provider
+score modifier is a possible explicit operator policy; do not inflate
+evidence matches or lower the global minimum without agreement.
+CI 46824837203 in progress at last check.
