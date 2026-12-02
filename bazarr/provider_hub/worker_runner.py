@@ -165,6 +165,16 @@ def _handle(provider, op, payload):
             raise ValueError("anime probe must return an object")
         # A diagnostic is never a regular subtitle candidate or download payload.
         return {key: result.get(key) for key in ("status", "anime_id", "detail_count")}
+    if op == "download_anime_verified":
+        if os.environ.get("BAZARR_PROVIDER_HUB_ANIME_RUNTIME") != "1":
+            raise ValueError("Anime runtime download not enabled")
+        download = getattr(provider, "download_anime_verified", None)
+        if not callable(download):
+            raise ValueError("Provider does not implement verified anime download")
+        return _content_payload(download(video=payload.get("video") or {},
+                                         provider_payload=payload.get("provider_payload") or {},
+                                         language=payload.get("language") or {},
+                                         config=payload.get("config") or {}))
     if op == "download_anime_pilot":
         if os.environ.get("BAZARR_PROVIDER_HUB_ANIME_PILOT") != "1":
             raise ValueError("Isolated anime download pilot not enabled")
@@ -221,11 +231,11 @@ def main():
                 "id": request.get("id"),
                 "ok": True,
                 "payload": _handle(provider, request.get("op"), request.get("payload") or {}),
-                "events": _drain_events(provider) if request.get("op") in ("search", "download") else [],
+                "events": _drain_events(provider) if request.get("op") in ("search", "download", "download_anime_verified") else [],
             }
         except Exception as error:
             print(traceback.format_exc(), file=sys.stderr, flush=True)
-            if isinstance(request, dict) and request.get("op") in ("search", "download"):
+            if isinstance(request, dict) and request.get("op") in ("search", "download", "download_anime_verified"):
                 _drain_events(provider)
             response = {
                 "abi": ABI,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import json
 import sys
 
@@ -123,6 +124,10 @@ class HubProxyProvider(Provider):
     def check(cls, video):
         return isinstance(video, cls.video_types)
 
+    def _supports_anime_runtime(self):
+        return (self.provider_name == "ansi2"
+                and getattr(getattr(self, "manifest", None), "version", None) == "0.1.16")
+
     def _worker(self):
         if self.worker_client:
             return self.worker_client
@@ -131,13 +136,16 @@ class HubProxyProvider(Provider):
         manifest_json = getattr(self.__class__, "manifest_json", None)
         if bundle_path and manifest_json:
             runner = Path(__file__).with_name("worker_runner.py")
+            env = {
+                "BAZARR_PROVIDER_HUB_BUNDLE": str(bundle_path),
+                "BAZARR_PROVIDER_HUB_MANIFEST": manifest_json,
+            }
+            if self._supports_anime_runtime() and os.environ.get("SUBARRX_ANIME_RESOLVER_ENABLED") == "1":
+                env["BAZARR_PROVIDER_HUB_ANIME_RUNTIME"] = "1"
             self.worker_client = ProviderWorkerClient(
                 worker_command(python_path, runner),
                 cwd=bundle_path,
-                env={
-                    "BAZARR_PROVIDER_HUB_BUNDLE": str(bundle_path),
-                    "BAZARR_PROVIDER_HUB_MANIFEST": manifest_json,
-                },
+                env=env,
                 provider_id=self.provider_name,
             )
             return self.worker_client
@@ -196,9 +204,20 @@ class HubProxyProvider(Provider):
         return anime_probe_result(result.payload)
 
     def list_subtitles(self, video, languages, *, anime_search_hint=None):
-        # Explicit isolated listing only. The pool does not supply hints yet.
+        # Explicit hints are diagnostic; ordinary calls resolve through the host.
         if anime_search_hint is not None and (self.admit is not None or self.provider_name != "ansi2"):
             raise ValueError("anime hint listing requires an isolated ANSI2 worker")
+        runtime_context = None
+        if anime_search_hint is None and self._supports_anime_runtime() and isinstance(video, Episode):
+            from anime.runtime import configured_runtime, manual_map_blocks_hint, owner_key
+
+            runtime = configured_runtime()
+            if (runtime is not None and owner_key(video) is not None
+                    and not manual_map_blocks_hint(self.config, video)):
+                context = runtime.resolve(video)
+                if runtime.verify(context):
+                    runtime_context = context
+                    anime_search_hint = context.hint
         timeout = self._request_timeout()
         status_generation = runtime_status.generation(self.provider_name)
         status_configuration_generation = runtime_status.configuration_generation(
@@ -221,11 +240,18 @@ class HubProxyProvider(Provider):
         for item in result.payload.get("candidates", []):
             subtitle = candidate_from_worker(self.provider_name, item)
             if self.provider_name == "ansi2" and subtitle.provider_payload.get("schema") == 3:
-                # A search-only candidate must never enter an ordinary pool.
+                # Runtime candidates carry a separate host-owned verified context.
                 sent_hint = request["video"].get("anime_search_hint")
                 if (sent_hint is None or subtitle.provider_payload.get("hint") != sent_hint
                         or subtitle.provider_payload.get("purpose") != "search_only"):
                     continue
+                if runtime_context is not None:
+                    subtitle._anime_runtime_owner = owner_key(video)
+                    subtitle._anime_runtime_hint = runtime_context.hint
+                    subtitle._anime_runtime_official = runtime_context.official
+                    subtitle._anime_runtime_selection = tuple(
+                        subtitle.provider_payload.get(k)
+                        for k in ("subtitle_id", "file_id", "detail_url", "anime_url"))
             # Request context belongs to this candidate, separate from provider
             # display metadata and opaque payloads used for scoring and download.
             subtitle._requested_archive_context = {
@@ -237,9 +263,29 @@ class HubProxyProvider(Provider):
         return subtitles
 
     def download_subtitle(self, subtitle):
+        verified_video = None
         if self.provider_name == "ansi2" and subtitle.provider_payload.get("schema") == 3:
+            from anime.runtime import configured_runtime
             from subliminal_patch.exceptions import SubtitleCandidateRejected
-            raise SubtitleCandidateRejected("ANSI2 search-only candidate is not approved for download")
+
+            runtime = configured_runtime() if self._supports_anime_runtime() else None
+            key = getattr(subtitle, "_anime_runtime_owner", None)
+            hint = getattr(subtitle, "_anime_runtime_hint", None)
+            official = getattr(subtitle, "_anime_runtime_official", None)
+            selection = getattr(subtitle, "_anime_runtime_selection", None)
+            current = tuple(subtitle.provider_payload.get(k)
+                            for k in ("subtitle_id", "file_id", "detail_url", "anime_url"))
+            if runtime is None or key is None or hint is None or official is None or selection != current:
+                raise SubtitleCandidateRejected("ANSI2 search-only candidate is not approved for download")
+            context = runtime.revalidate(key, hint, official)
+            if context is None:
+                raise SubtitleCandidateRejected("ANSI2 episode mapping no longer verified")
+            verified_video = {"kind": "episode", "series_tvdb_id": hint.tvdb_series_id,
+                              "season": hint.season, "episode": hint.episode}
+            verified_video["anime_search_hint"] = hint.for_video(verified_video)
+            if (subtitle.provider_payload.get("hint") != verified_video["anime_search_hint"]
+                    or subtitle.provider_payload.get("purpose") != "search_only"):
+                raise SubtitleCandidateRejected("ANSI2 selected candidate binding changed")
         timeout = self._request_timeout()
         status_generation = runtime_status.generation(self.provider_name)
         status_configuration_generation = runtime_status.configuration_generation(
@@ -251,8 +297,12 @@ class HubProxyProvider(Provider):
             "language": language_to_payload(subtitle.language),
             "config": self.config,
         }
+        op = "download"
+        if verified_video is not None:
+            op = "download_anime_verified"
+            request["video"] = verified_video
         try:
-            result = self._gated_request("download", request, timeout)
+            result = self._gated_request(op, request, timeout)
         except WorkerError as error:
             # Candidate rejection is a download result, not a provider outage.
             # Older AnimeSubInfo bundles report an empty archive as ValueError
@@ -261,6 +311,7 @@ class HubProxyProvider(Provider):
             # errors must retain the existing failure and backoff behavior.
             if error.code == "provider" and (
                 error.remote_class_name == "SubtitleCandidateRejected"
+                or (verified_video is not None and error.remote_class_name == "ValueError")
                 or (
                     self.provider_name == "animesubinfo"
                     and error.remote_class_name == "ValueError"

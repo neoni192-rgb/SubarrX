@@ -223,3 +223,37 @@ manifest PASS. Previous scoring CI 46814554299 cancelled, listing CI
 46815224418 in progress on check. No production config, runtime or media changes.
 Next: integrate a normal runtime-owned selection and revalidation path with
 bounded fallback, rather than enable the pilot environment on production.
+
+
+### Opt-in normal Provider Hub anime runtime, 2026-12-02
+
+ANSI2 PR #6 0.1.16 a319412fc523eac41cde6b0875433e54ea2170fb. Host runtime lazily loads local
+SHA-pinned snapshots, shares Jikan client/cache, uses exact Sonarr owner.
+Runtime explicitly disabled by default; enable only with all operator
+environment values (restart required for worker environment and snapshot
+changes): SUBARRX_ANIME_RESOLVER_ENABLED=1, SUBARRX_ANIME_RESOLVER_DIR
+(contains anibridge.json and animap.json), SUBARRX_ANIBRIDGE_SHA256,
+SUBARRX_ANIMAP_SHA256, SUBARRX_ANIME_JIKAN_URL. No snapshot download at
+startup, no changes to current deployment. Exact ANSI2 version 0.1.16
+required for the runtime path. Existing manual maps take precedence.
+Cheap season path first; only when no hint, try a bounded direct AniBridge
+MAL episode candidate corroborated by title/date. For now require direct
+bridge agreement and complete MAL episode evidence before admitting any
+automatic candidate to ordinary listing. Conflicts/missing evidence do not
+promote. No automatic alternative lookup after a worker returns no results yet.
+Host saves private owner/episode/hint/file binding on result, re-reads owner
+and verifies the binding before native verified download; manual download
+refuses cached result from different owner episode. MAL list can use existing
+fresh TTL cache, not necessarily refetched network at every download. Native
+provider rechecks catalogue/detail/file with refreshed links. Current runtime
+accepts standalone subtitles only, not automatic ZIP selection.
+193 isolated resolver tests PASS, 30 selected host tests PASS; ANSI2
+402 run / 398 PASS / 4 SKIP, manifest PASS. Real local owner runtime verified
+TVDB465214 S1E1 -> MAL61917 E1 using Sonarr/Jikan. Standard proxy and gated
+real Linux worker test replayed sanitized owner and MAL metadata obtained
+from those live reads, used actual ANSI network search/download, and parsed
+40295 bytes / 358 SRT events. SHA256 identical to prior controlled pilot:
+0b05b8ed271f88857909bb7fe11ca38820e0c7ce6433e2f577c2389b98f4bee6.
+Live DB factory, actual automatic scheduler, UI/manual endpoint end-to-end,
+larger representative sample, sync quality and production deployment not
+verified. Previous host CI 46815922084 in progress when checked.

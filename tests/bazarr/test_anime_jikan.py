@@ -318,3 +318,64 @@ def test_sonarr_fast_path_refuses_inconsistent_context(tmp_path, problem):
     session.get.assert_not_called()
     if problem == "no_owner":
         factory.assert_not_called()
+
+
+
+def test_anime_runtime_verified_and_revalidation(monkeypatch):
+    from datetime import date
+    from types import SimpleNamespace
+    from anime.runtime import AnimeRuntime, owner_key, configured_runtime, manual_map_blocks_hint
+    from anime.search_hint import AnimeSearchHint
+    from anime.corroboration import OfficialEpisode, MalEpisode, MalEpisodeList
+    from anime.sonarr import OwnedAnimeResolution
+    from anime.anibridge import BridgeTarget, BridgeEpisode
+
+    monkeypatch.delenv("SUBARRX_ANIME_RESOLVER_ENABLED", raising=False)
+    assert configured_runtime() is None
+    video = SimpleNamespace(arr_instance_id=7, sonarrSeriesId=21, sonarrEpisodeId=112,
+                            series_tvdb_id=42, season=2, episode=12)
+    hint = AnimeSearchHint(42, 2, 12, 123, 12, "Example Anime")
+    d = date(2025, 1, 2)
+    official = OfficialEpisode(42, 2, 12, 900, "A story", d)
+    context = OwnedAnimeResolution(hint, official)
+    bridge = Mock()
+    bridge.resolve.return_value.mal = BridgeTarget("CANDIDATE", BridgeEpisode(123, 12))
+    metadata = Mock()
+    metadata.get.return_value.evidence = MalEpisodeList(123, (MalEpisode(12, ("A story",), d),), True)
+    runtime = AnimeRuntime(bridge, None, metadata, None)
+    monkeypatch.setattr(runtime, "resolve", lambda video: context)
+    assert runtime.verify(context)
+    assert runtime.revalidate(owner_key(video), hint, official) == context
+    assert runtime.revalidate(owner_key(video), hint, OfficialEpisode(42, 2, 12, 901, "A story", d)) is None
+    bridge.resolve.return_value.mal = BridgeTarget("CANDIDATE", BridgeEpisode(123, 13))
+    assert not runtime.verify(context)
+    assert manual_map_blocks_hint({"maps_json": "invalid"}, video)
+    assert manual_map_blocks_hint({"maps_json": '[{"tvdb_series_id":"00042","season":2}]'}, video)
+    assert not manual_map_blocks_hint({"maps_json": '[{"tvdb_series_id":42,"season":1}]'}, video)
+
+
+
+def test_owned_sonarr_fallback_only_when_fast_path_fails():
+    from datetime import date
+    from types import SimpleNamespace
+    from anime.sonarr import resolve_owned_sonarr_context
+    from anime.anibridge import BridgeTarget, BridgeEpisode
+    from anime.corroboration import MalEpisode, MalEpisodeList
+    from anime.season import MalSeason
+
+    video, show, rows, arr, factory = _sonarr_fixture()
+    rows[-1].update(tvdbId=900, title="A story")
+    arr.get.side_effect = [Mock(status_code=200, json=Mock(return_value=show)),
+                           Mock(status_code=200, json=Mock(return_value=rows))]
+    bridge = Mock()
+    bridge.season_ids.return_value = ()
+    bridge.resolve.return_value.mal = BridgeTarget("CANDIDATE", BridgeEpisode(123, 3))
+    metadata = Mock()
+    metadata.get.return_value.evidence = MalEpisodeList(
+        123, (MalEpisode(3, ("A story",), date(2025, 1, 2)),), True)
+    metadata.get_season.return_value = MalSeason(123, ("Second part",), 2025, 12, "TV")
+    result = resolve_owned_sonarr_context(video, None, bridge, None, metadata,
+                                          client_factory=factory, allow_fallback=True)
+    assert result is not None
+    assert (result.hint.mal_id, result.hint.mal_episode, result.hint.mal_title) == (123, 3, "Second part")
+    metadata.get.assert_called_once_with(123)

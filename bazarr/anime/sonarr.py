@@ -1,10 +1,13 @@
 """Owner-scoped Sonarr metadata adapter for the cheap search path."""
+from dataclasses import dataclass
 from datetime import date
 
 from requests import RequestException
 
 from .resolver import MAX_NUMBER, MAX_ID
-from .search_hint import resolve_search_hint
+from .search_hint import AnimeSearchHint, resolve_search_hint
+from .corroboration import OfficialEpisode, compare_mal_episode
+from .jikan import JikanError
 from .season import LocalSeason
 
 
@@ -57,7 +60,14 @@ def _season_context(show, rows, series, tvdb, season, episode, episode_id):
     return LocalSeason(tuple(dict.fromkeys(aliases)), premiere, len(selected), True)
 
 
-def resolve_owned_sonarr_hint(video, database, bridge, animap, metadata, *, client_factory=None):
+@dataclass(frozen=True, slots=True)
+class OwnedAnimeResolution:
+    hint: AnimeSearchHint
+    official: OfficialEpisode | None
+
+
+def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
+                                 client_factory=None, allow_fallback=False):
     """Read the exact owning Sonarr instance; no default-instance substitution.
 
     This opt-in adapter is not yet registered as a runtime refiner. It uses
@@ -89,9 +99,37 @@ def resolve_owned_sonarr_hint(video, database, bridge, animap, metadata, *, clie
         response = arr.get("/api/v3/episode", params={"seriesId": series})
         if response.status_code != 200:
             return None
-        local = _season_context(show, response.json(), series, tvdb, season, episode, episode_id)
+        rows = response.json()
+        local = _season_context(show, rows, series, tvdb, season, episode, episode_id)
         if local is None:
             return None
-        return resolve_search_hint(tvdb, season, episode, local, bridge, animap, metadata)
-    except (RequestException, ValueError, TypeError, OSError):
+        row = next(item for item in rows if item["id"] == episode_id
+                   and item["seasonNumber"] == season and item["episodeNumber"] == episode)
+        official = None
+        try:
+            if _positive(row.get("tvdbId")) and isinstance(row.get("title"), str):
+                official = OfficialEpisode(tvdb, season, episode, row["tvdbId"],
+                                           row["title"], date.fromisoformat(row["airDate"]))
+        except (KeyError, ValueError, TypeError):
+            pass
+        hint = resolve_search_hint(tvdb, season, episode, local, bridge, animap, metadata)
+        if hint is None and allow_fallback and official is not None and bridge is not None:
+            target = bridge.resolve(tvdb, season, episode).mal
+            if target.status == "CANDIDATE" and target.episode is not None:
+                mid, number = target.episode.catalogue_id, target.episode.episode
+                evidence = metadata.get(mid).evidence
+                if compare_mal_episode(official, evidence, mid, number)[0] == "CORROBORATED":
+                    entry = metadata.get_season(mid)
+                    title = next((t.strip() for t in entry.titles if isinstance(t, str)
+                                  and 0 < len(t.strip()) <= 150 and t.isprintable()), None)
+                    if title:
+                        hint = AnimeSearchHint(tvdb, season, episode, mid, number, title)
+        return OwnedAnimeResolution(hint, official) if hint is not None else None
+    except (RequestException, ValueError, TypeError, OSError, JikanError):
         return None
+
+def resolve_owned_sonarr_hint(video, database, bridge, animap, metadata, *, client_factory=None):
+    """Compatibility entry point: cheap season candidate only."""
+    result = resolve_owned_sonarr_context(
+        video, database, bridge, animap, metadata, client_factory=client_factory)
+    return result.hint if result is not None else None
