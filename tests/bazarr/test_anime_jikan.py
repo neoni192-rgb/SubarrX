@@ -507,3 +507,79 @@ def test_default_season_local_agreement_without_jikan(problem):
         assert runtime.revalidate(owner_key(video), context.hint, context.official) == context
         rows[1]["tvdbId"] = rows[0]["tvdbId"]
         assert runtime.revalidate(owner_key(video), context.hint, context.official) is None
+
+
+
+@pytest.mark.parametrize("series_type,total,covered,episode,tail_bridge,problem,expected", [
+    ("standard", 170, 170, 92, False, None, True),
+    ("anime", 24, 12, 8, False, None, True),
+    ("anime", 25, 12, 9, True, None, True),
+    ("anime", 25, 12, 13, True, None, False),
+    ("standard", 24, 0, 8, False, None, False),
+    ("anime", 24, 12, 8, False, "hole", False),
+    ("anime", 24, 12, 8, True, "tail_conflict", False),
+    ("anime", 24, 12, 8, True, "tail_other_catalogue", False),
+    ("anime", 24, 12, 8, True, "tail_duplicate_id", False),
+    ("anime", 24, 12, 8, True, "tail_ambiguous", False),
+    ("anime", 24, 12, 8, False, "prefix_offset", False),
+    ("daily", 24, 24, 8, True, None, False),
+])
+def test_local_crosswalk_long_and_incomplete_seasons(
+        series_type, total, covered, episode, tail_bridge, problem, expected):
+    from anime.runtime import AnimeRuntime, owner_key
+    from anime.anibridge import BridgeTarget, BridgeEpisode, BridgeResolution
+    from anime.resolver import CatalogueEpisode, CatalogueResolution
+
+    video, show, rows, arr, factory = _sonarr_fixture()
+    show["seriesType"] = series_type
+    video.episode = episode
+    video.sonarrEpisodeId = 100 + episode
+    rows[:] = [
+        dict(id=100 + i, seriesId=21, seasonNumber=2, episodeNumber=i,
+             tvdbId=900 + i, title="Story", airDate="2025-01-02")
+        for i in range(1, total + 1)
+    ]
+    if problem == "tail_duplicate_id":
+        rows[-1]["tvdbId"] = rows[0]["tvdbId"]
+    arr.get.side_effect = lambda path, **kwargs: Mock(
+        status_code=200, json=Mock(return_value=rows if path.endswith("/episode") else show))
+    bridge = Mock()
+
+    def bridge_result(tvdb, season, ep):
+        if ep > covered and not tail_bridge:
+            return BridgeResolution("NOT_FOUND", "incomplete_catalogue_pair", "sha",
+                                    BridgeTarget("NOT_FOUND", None),
+                                    BridgeTarget("NOT_FOUND", None))
+        number = ep + 1 if problem == "prefix_offset" else ep
+        mid = 999 if problem == "tail_other_catalogue" and ep > covered else 123
+        return BridgeResolution("CANDIDATE", "direct", "sha",
+                                BridgeTarget("CANDIDATE", BridgeEpisode(456, number)),
+                                BridgeTarget("CANDIDATE", BridgeEpisode(mid, number)))
+
+    bridge.resolve.side_effect = bridge_result
+    animap = Mock()
+    animap.resolve_catalogue.return_value = CatalogueResolution(
+        "AMBIGUOUS", "default_season_placement", "sha")
+
+    def candidate(tvdb, season, ep, *, tvdb_episode_id):
+        if tvdb_episode_id != 900 + ep or (problem == "tail_conflict" and ep > covered):
+            return CatalogueResolution("CONFLICT", "candidate_tvdb_episode_id_mismatch", "sha")
+        if problem == "tail_ambiguous" and ep > covered:
+            return CatalogueResolution("AMBIGUOUS", "unknown_catalogue_part", "sha")
+        if ep > covered or (problem == "hole" and ep == 3):
+            return CatalogueResolution("NOT_FOUND", "no_candidate_placement", "sha")
+        number = ep + 1 if problem == "prefix_offset" else ep
+        return CatalogueResolution("CANDIDATE", "requires_episode_corroboration", "sha",
+                                   catalogue=CatalogueEpisode(456, number, (123,)))
+
+    animap.catalogue_candidate.side_effect = candidate
+    runtime = AnimeRuntime(bridge, animap, None, None, client_factory=factory)
+    ctx = runtime.resolve(video)
+    assert runtime.verify(ctx) is expected
+    if expected:
+        assert ctx.season_agreement
+        assert runtime.revalidate(owner_key(video), ctx.hint, ctx.official) == ctx
+        rows[1]["tvdbId"] = rows[0]["tvdbId"]
+        assert runtime.revalidate(owner_key(video), ctx.hint, ctx.official) is None
+    if series_type == "standard" and not expected:
+        assert ctx is None

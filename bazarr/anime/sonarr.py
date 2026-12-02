@@ -19,8 +19,8 @@ def _same_id(value, expected):
     return _positive(value) and value == expected
 
 
-def _season_context(show, rows, series, tvdb, season, episode, episode_id):
-    if (not isinstance(show, dict) or show.get("seriesType") != "anime"
+def _season_context(show, rows, series, tvdb, season, episode, episode_id, *, allow_standard=False):
+    if (not isinstance(show, dict) or show.get("seriesType") not in (("anime", "standard") if allow_standard else ("anime",))
             or not _same_id(show.get("id"), series) or not _same_id(show.get("tvdbId"), tvdb)
             or not isinstance(rows, list) or not 0 < len(rows) <= 20000):
         return None
@@ -93,19 +93,26 @@ def strict_crosswalk_agrees(official, hint, bridge, animap):
             and al.episode == mal.episode)
 
 
-def default_season_agrees(tvdb, season, rows, local, bridge, animap):
-    """Bounded local policy for default placements: require whole-season agreement.
+def default_season_agrees(tvdb, season, rows, local, bridge, animap, *, requested_episode):
+    """Require whole-season agreement or a verified, simple contiguous prefix.
 
-    This is consistency of two snapshots and official Sonarr coordinates, not
-    independent proof. Never use it to bypass unknown or conflicting parts.
+    Only absent mappings at the tail can be skipped. Never admit an episode
+    outside the agreed prefix, an ambiguous placement, or a conflicting ID.
+    The local snapshots are consistency evidence, not independent sources.
     """
-    if bridge is None or animap is None or not 1 <= local.episode_count <= 100:
+    if bridge is None or animap is None or not 1 <= local.episode_count <= 1000:
         return False
-    selected = [r for r in rows if r["seasonNumber"] == season]
-    if len(selected) != local.episode_count:
+    selected = sorted((r for r in rows if r["seasonNumber"] == season),
+                      key=lambda row: row["episodeNumber"])
+    if ([row["episodeNumber"] for row in selected] != list(range(1, local.episode_count + 1))
+            or not 1 <= requested_episode <= local.episode_count):
         return False
     ids = set()
     targets = set()
+    identity = None
+    simple = True
+    missing_tail = False
+    verified = 0
     for row in selected:
         eid, ep = row.get("tvdbId"), row["episodeNumber"]
         if not _positive(eid) or eid in ids:
@@ -113,11 +120,30 @@ def default_season_agrees(tvdb, season, rows, local, bridge, animap):
         ids.add(eid)
         base = animap.catalogue_candidate(tvdb, season, ep, tvdb_episode_id=eid)
         other = bridge.resolve(tvdb, season, ep)
-        if (base.status not in ("MAPPED", "CANDIDATE") or base.catalogue is None
-                or other.status != "CANDIDATE"):
-            return False
         al, mal = other.anilist.episode, other.mal.episode
-        if (al is None or mal is None or base.catalogue.mal_ids != (mal.catalogue_id,)
+        direct = (other.status == "CANDIDATE"
+                  and other.anilist.status == other.mal.status == "CANDIDATE"
+                  and al is not None and mal is not None)
+        if base.status == "NOT_FOUND" and base.reason == "no_candidate_placement":
+            # Only an unambiguous single catalogue with ordinary numbering
+            # may use a missing suffix. Conflicting or competing tails fail.
+            if not simple or identity is None or ep <= requested_episode:
+                return False
+            if direct:
+                if ((al.catalogue_id, mal.catalogue_id) != identity
+                        or al.episode != ep or mal.episode != ep):
+                    return False
+            elif not (other.status == "NOT_FOUND"
+                      and other.reason == "incomplete_catalogue_pair"
+                      and other.anilist.status == other.mal.status == "NOT_FOUND"
+                      and al is None and mal is None):
+                return False
+            missing_tail = True
+            continue
+        if (missing_tail or base.status not in ("MAPPED", "CANDIDATE")
+                or base.catalogue is None or not direct):
+            return False
+        if (base.catalogue.mal_ids != (mal.catalogue_id,)
                 or (base.catalogue.anilist_id, base.catalogue.anilist_episode)
                 != (al.catalogue_id, al.episode) or al.episode != mal.episode):
             return False
@@ -125,7 +151,12 @@ def default_season_agrees(tvdb, season, rows, local, bridge, animap):
         if target in targets:
             return False
         targets.add(target)
-    return True
+        if identity is None:
+            identity = (al.catalogue_id, mal.catalogue_id)
+        simple = (simple and identity == (al.catalogue_id, mal.catalogue_id)
+                  and al.episode == ep and mal.episode == ep)
+        verified += 1
+    return requested_episode <= verified
 
 
 def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
@@ -155,14 +186,15 @@ def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
         if response.status_code != 200:
             return None
         show = response.json()
-        if (not isinstance(show, dict) or show.get("seriesType") != "anime"
+        if (not isinstance(show, dict) or show.get("seriesType") not in (("anime", "standard") if prefer_crosswalk else ("anime",))
                 or not _same_id(show.get("id"), series) or not _same_id(show.get("tvdbId"), tvdb)):
             return None
         response = arr.get("/api/v3/episode", params={"seriesId": series})
         if response.status_code != 200:
             return None
         rows = response.json()
-        local = _season_context(show, rows, series, tvdb, season, episode, episode_id)
+        local = _season_context(show, rows, series, tvdb, season, episode, episode_id,
+                                allow_standard=prefer_crosswalk)
         if local is None:
             return None
         row = next(item for item in rows if item["id"] == episode_id
@@ -183,11 +215,14 @@ def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
                                          target.episode.episode, title)
                 if strict_crosswalk_agrees(official, direct, bridge, animap):
                     return OwnedAnimeResolution(direct, official)
-                if default_season_agrees(tvdb, season, rows, local, bridge, animap):
+                if default_season_agrees(tvdb, season, rows, local, bridge, animap,
+                                         requested_episode=episode):
                     return OwnedAnimeResolution(direct, official, season_agreement=True)
-                if metadata is None:
+                if metadata is None and show["seriesType"] == "anime":
                     return OwnedAnimeResolution(direct, official)
-        if metadata is None:
+        # Standard is a Sonarr numbering mode, not proof of anime identity.
+        # Admit it only through the explicit agreeing local crosswalk above.
+        if show["seriesType"] != "anime" or metadata is None:
             return None
         hint = resolve_search_hint(tvdb, season, episode, local, bridge, animap, metadata)
         if hint is None and allow_fallback and official is not None and bridge is not None:

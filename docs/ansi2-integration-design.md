@@ -483,3 +483,36 @@ timing, production DB, actual video synchronization or global scan.
 All ephemeral media and database removed with the container.
 No production config changes. Reproducible local test script
 isolated-wanted-20261202.py contains fixture data only.
+
+
+### RC7 manual-search regression remediation, 2026-12-02
+
+Production diagnostic before changes, actual owner-scoped Sonarr:
+Black Clover TVDB331753 S1: type standard, 170/170 agreeing mappings,
+MAL34572; S1E92 blocked by type and whole-season limit 100.
+TOUGEN ANKI TVDB449843 S2: 12/24 agreeing, E13-24 absent in both
+snapshots, MAL63181; E8/E9 blocked by incomplete tail.
+Nia Liston TVDB473266 S1: 12/25 agreeing, animap E13-25 absent,
+AniBridge still direct same catalogue MAL63382; E8/E9 blocked.
+Strict existing mappings remain first. Runtime standard mode admitted
+only with verified local crosswalk; legacy Jikan path remains anime-only.
+Bounded default season limit raised to 1000. Full agreement still
+supported including existing multi-part mappings. Partial agreement
+allowed only for a contiguous simple prefix with same AL/MAL catalogue
+identity and 1:1 episode numbering, selected episode inside prefix,
+unique positive official IDs throughout, absent animap suffix only;
+suffix bridge must be same simple identity/number or entirely absent.
+No gaps, conflicting IDs, ambiguous placements, or competing tails.
+Revalidation repeats policy. 215 resolver tests PASS (12 new cases).
+No changed provider, production image or configuration.
+
+Independent read-only live ANSI2 probe using previously identified MAL
+coordinates: TOUGEN ANKI S2E8/E9 FOUND (anime 6664, one detail each);
+Nia Liston S1E8 FOUND (anime 6640, one detail), E9 no episode link
+(page lists E1-E8). Black Clover anime 4320 explicit MAL34572,
+no individual E92 link; pack E1-170 detail 64876 exists. Pack
+contents and exact member not verified. Native auto-hint path currently
+does not support pack fallback; separate ANSI2 work required.
+Post-change live owner test not completed: attempted connection
+configuration access blocked, no bypass attempted. Probe is not
+end-to-end admission or manual UI verification. No files downloaded.
