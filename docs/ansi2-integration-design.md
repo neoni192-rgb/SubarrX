@@ -516,3 +516,31 @@ does not support pack fallback; separate ANSI2 work required.
 Post-change live owner test not completed: attempted connection
 configuration access blocked, no bypass attempted. Probe is not
 end-to-end admission or manual UI verification. No files downloaded.
+
+
+### ANSI2 explicit pack member integration, 2026-12-02
+
+Provider PR #6 candidate 0.1.17 exact HEAD
+abde6b91d1d253e550975dbc5cf892441031789f; RC7 host runtime version
+allowlist extended to 0.1.16/0.1.17 only. Both supported versions
+exercise normal search/download and stale refusal in focused tests.
+31 focused hub/scoring tests PASS; previous 215 resolver tests PASS.
+Provider suite 402 PASS / 4 SKIP, manifest digest PASS. Pack details
+are fallback after valid single-episode details, with explicit interval
+and complete unique filename-to-file-link binding. No aggregate ZIP.
+
+Live Black Clover E92 direct provider search selected ANSI64876
+file114159 (092_raw.ass); only one file GET, 33109 bytes, 354 Dialogue
+lines, SHA256 74f78d30fd51eb036a9346b60839ce3d45976f289be1d215d5f14d4adcf41072.
+Isolated test used synthetic Sonarr HTTP metadata derived from pinned
+170-coordinate snapshot, real SQLite and installed native provider.
+Wanted attempt timed out at 100s, not PASS. Shorter proxy test passed
+owner factory, DB refiner/configured runtime, staging/activation,
+normal list (one correct file ID), owner binding and download return.
+Final cross-request raw byte SHA assertion failed; root cause not
+established. Host protocol already checks content_sha256 against
+the returned bytes within each worker response before assignment.
+Do not claim byte stability across requests, synchronization, or
+full Wanted verification. Retest parsed content and exact per-response
+integrity, then build candidate RC8 after CI. No production changes,
+no media library writes, no Jikan.

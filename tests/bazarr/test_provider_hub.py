@@ -8608,7 +8608,8 @@ def test_anime_download_pilot_disabled_by_default(monkeypatch):
 
 
 
-def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch):
+@pytest.mark.parametrize("version", ["0.1.16", "0.1.17"])
+def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch, version):
     from datetime import date
     from types import SimpleNamespace
     from unittest.mock import Mock
@@ -8621,7 +8622,7 @@ def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch):
 
     class ANSIProxy(HubProxyProvider):
         provider_name = "ansi2"
-        manifest = SimpleNamespace(version="0.1.16")
+        manifest = SimpleNamespace(version=version)
 
     hint = AnimeSearchHint(42, 2, 15, 123, 3, "Second part")
     official = OfficialEpisode(42, 2, 15, 900, "Episode title", date(2025, 1, 1))

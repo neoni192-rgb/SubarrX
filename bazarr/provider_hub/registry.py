@@ -126,7 +126,7 @@ class HubProxyProvider(Provider):
 
     def _supports_anime_runtime(self):
         return (self.provider_name == "ansi2"
-                and getattr(getattr(self, "manifest", None), "version", None) == "0.1.16")
+                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17"))
 
     def _worker(self):
         if self.worker_client:
