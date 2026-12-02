@@ -290,3 +290,37 @@ production settings changed. Local reports: runtime-sample-20261202.json,
 runtime-sample-diagnostics-20261202.json, runtime-sample-retest-20261202.json.
 Next investigate EMPTY as search diagnostics, then alternative aliases
 without relaxing ID/episode checks; review conflicts separately.
+
+
+### Five remaining sample cases: read-only diagnosis, 2026-12-02
+
+Exact host 710c1f50f / ANSI2 a319412. For both previously EMPTY cases
+primary MAL title and English Sonarr title return the same unique ANSI
+page with explicit matching MAL link. Play It Cool, Guys S1E18:
+ANSI6262 / MAL51680, only episode links 1-7 observed. All-Works Maid
+S1E1: ANSI6508 / MAL61686, no episode links observed. No evidence that
+more alias searches would help these two cases.
+
+Three previous UNVERIFIED cases were probed without granting download
+authorization. April Showers S1E2: MAL53512 episode list empty; ANSI6301
+one matching detail with file link. My Daughter Left the Nest S1E2:
+MAL53494, exact English titles for 11 compared episodes, dates differ
+by -8 days in ten and -374 in one; ANSI probe NOT_FOUND (not proof of
+absence). Rock Is a Lady's Modesty S1E11: MAL59360, different English
+title prefixes and +1 day difference for 12 of 13 compared episodes,
+one exact date; ANSI6233 one matching detail with file link.
+Strict animap resolve_catalogue returned MAPPED for all three with
+the actual Sonarr TVDB episode ID. AniBridge has direct MAL candidates.
+This is supportive crosswalk evidence, not independent proof of MAL
+numbering or authority to bypass the existing host verification.
+Across the sample: 9/12 diagnostic or verified catalogue finds,
+7/12 admitted by current host verification, 2/12 diagnostic-only,
+3/12 no result. No new file download; no production changes.
+Report runtime-sample-unverified-probes-20261202.json saved locally.
+Do not globally relax title/date comparison or synthesize manual maps.
+Investigate an alternate explicit episode metadata witness for the two
+diagnostic-only matches before changing download admission.
+
+CI 46817915766: backend core failed solely Ruff F401 unused
+types.SimpleNamespace import in test_owned_sonarr_fallback_only_when_fast_path_fails;
+other substantive jobs succeeded. Removed that import; no runtime behavior change.

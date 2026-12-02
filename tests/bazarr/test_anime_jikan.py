@@ -357,7 +357,6 @@ def test_anime_runtime_verified_and_revalidation(monkeypatch):
 
 def test_owned_sonarr_fallback_only_when_fast_path_fails():
     from datetime import date
-    from types import SimpleNamespace
     from anime.sonarr import resolve_owned_sonarr_context
     from anime.anibridge import BridgeTarget, BridgeEpisode
     from anime.corroboration import MalEpisode, MalEpisodeList
