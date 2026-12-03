@@ -8473,3 +8473,209 @@ def test_a_malformed_state_document_refuses_a_hub_config_move(tmp_path, monkeypa
                         "could not be read, so the address was not changed")
     finally:
         remove_settings_section("examplehub")
+
+
+
+def test_optional_anime_search_hint_does_not_replace_official_coordinates():
+    from anime.search_hint import AnimeSearchHint
+    from provider_hub.protocol import WorkerProtocolError, video_to_payload
+
+    video = Episode("/media/show.mkv", "Example Show", 2, 15)
+    video.series_tvdb_id = 42
+    baseline = video_to_payload(video)
+    assert "anime_search_hint" not in baseline
+    hint = AnimeSearchHint(42, 2, 15, 123, 3)
+    payload = video_to_payload(video, anime_search_hint=hint)
+    assert payload.pop("anime_search_hint") == hint.for_video(baseline)
+    assert payload == baseline
+    assert video_to_payload(video, anime_search_hint=AnimeSearchHint(42, 2, 14, 123, 2)) == baseline
+    with pytest.raises(WorkerProtocolError):
+        video_to_payload(video, anime_search_hint={"purpose": "search_only"})
+
+
+
+def test_anime_probe_is_separate_from_regular_search():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from anime.search_hint import AnimeSearchHint
+    from provider_hub.registry import HubProxyProvider
+
+    worker = Mock()
+    worker.request.return_value = SimpleNamespace(
+        payload={"status": "FOUND", "anime_id": 88, "detail_count": 2})
+    proxy = HubProxyProvider(worker_client=worker)
+    video = Episode("/media/show.mkv", "Example Show", 2, 15)
+    video.series_tvdb_id = 42
+    hint = AnimeSearchHint(42, 2, 15, 123, 3, "Second part")
+    assert proxy.probe_anime(video, {Language("pol")}, hint) == {
+        "status": "FOUND", "anime_id": 88, "detail_count": 2}
+    assert worker.request.call_args.args[0] == "probe_anime"
+    payload = worker.request.call_args.args[1]["video"]
+    assert payload["episode"] == 15
+    assert payload["anime_search_hint"]["mal_episode"] == 3
+    assert proxy.probe_anime(video, {Language("pol")}, None)["status"] == "UNSUPPORTED"
+    assert worker.request.call_count == 1
+    proxy.admit = lambda: True
+    with pytest.raises(ValueError):
+        proxy.probe_anime(video, {Language("pol")}, hint)
+    assert worker.request.call_count == 1
+
+
+@pytest.mark.parametrize("result", [
+    {"status": "FOUND", "anime_id": True, "detail_count": 1},
+    {"status": "FOUND", "anime_id": 12, "detail_count": 0},
+    {"status": "NOT_FOUND", "anime_id": 12, "detail_count": 0},
+    {"status": "FOUND", "anime_id": 12, "detail_count": 1, "provider_payload": {}},
+    {"status": "FOUND", "anime_id": 12, "detail_count": 101},
+])
+def test_anime_probe_rejects_bad_diagnostics(result):
+    from provider_hub.protocol import anime_probe_result, WorkerProtocolError
+    with pytest.raises(WorkerProtocolError):
+        anime_probe_result(result)
+
+
+def test_anime_probe_worker_dispatch():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from provider_hub.worker_runner import _handle
+    video = {"anime_search_hint": {"purpose": "search_only"}}
+    payload = {"video": video, "languages": [{"alpha3": "pol"}]}
+    assert _handle(SimpleNamespace(), "probe_anime", payload)["status"] == "UNSUPPORTED"
+    probe = Mock(return_value={"status": "FOUND", "anime_id": 1, "detail_count": 2,
+                               "provider_payload": {"not": "allowed"}})
+    provider = SimpleNamespace(probe_anime=probe)
+    assert _handle(provider, "probe_anime", payload) == {
+        "status": "FOUND", "anime_id": 1, "detail_count": 2}
+    probe.assert_called_once_with(video=video, languages=payload["languages"], config={})
+    assert _handle(provider, "probe_anime", {})["status"] == "UNSUPPORTED"
+    assert probe.call_count == 1
+
+
+
+def test_ansi2_native_search_hint_isolated_listing_and_download_guard():
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from anime.search_hint import AnimeSearchHint
+    from provider_hub.registry import HubProxyProvider
+    from subliminal_patch.exceptions import SubtitleCandidateRejected
+
+    class ANSIProxy(HubProxyProvider):
+        provider_name = "ansi2"
+
+    video = Episode("/media/show.mkv", "Show", 2, 15)
+    video.series_tvdb_id = 42
+    hint = AnimeSearchHint(42, 2, 15, 123, 3, "Second part")
+    payload = {"schema": 3, "provider": "ansi2", "purpose": "search_only",
+               "hint": hint.for_video({"kind": "episode", "series_tvdb_id": 42,
+                                       "season": 2, "episode": 15})}
+    worker = Mock()
+    worker.request.return_value = SimpleNamespace(payload={"candidates": [{
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": payload, "matches": ["series", "season", "episode"],
+    }]}, events=[])
+    proxy = ANSIProxy(worker_client=worker)
+    assert proxy.list_subtitles(video, {Language("pol")}) == []
+    rows = proxy.list_subtitles(video, {Language("pol")}, anime_search_hint=hint)
+    assert len(rows) == 1
+    assert worker.request.call_args.args[0] == "search"
+    assert worker.request.call_args.args[1]["video"]["anime_search_hint"] == payload["hint"]
+    with pytest.raises(SubtitleCandidateRejected):
+        proxy.download_subtitle(rows[0])
+    assert worker.request.call_count == 2
+    proxy.admit = lambda: True
+    with pytest.raises(ValueError):
+        proxy.list_subtitles(video, {Language("pol")}, anime_search_hint=hint)
+    assert worker.request.call_count == 2
+
+
+
+def test_anime_download_pilot_disabled_by_default(monkeypatch):
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    from provider_hub.worker_runner import _handle
+
+    provider = SimpleNamespace(download_anime_pilot=Mock(return_value=b"fixture"))
+    monkeypatch.delenv("BAZARR_PROVIDER_HUB_ANIME_PILOT", raising=False)
+    with pytest.raises(ValueError, match="not enabled"):
+        _handle(provider, "download_anime_pilot", {})
+    provider.download_anime_pilot.assert_not_called()
+    monkeypatch.setenv("BAZARR_PROVIDER_HUB_ANIME_PILOT", "1")
+    payload = {"video": {"episode": 1}, "provider_payload": {"schema": 3},
+               "language": {"alpha3": "pol"}, "config": {}}
+    response = _handle(provider, "download_anime_pilot", payload)
+    provider.download_anime_pilot.assert_called_once_with(**payload)
+    assert response["content_b64"] == "Zml4dHVyZQ=="
+
+
+
+@pytest.mark.parametrize("version", ["0.1.16", "0.1.17"])
+def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch, version):
+    from datetime import date
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from anime.search_hint import AnimeSearchHint
+    from anime.corroboration import OfficialEpisode
+    from anime.sonarr import OwnedAnimeResolution
+    from anime import runtime as anime_runtime
+    from provider_hub.registry import HubProxyProvider
+    from subliminal_patch.exceptions import SubtitleCandidateRejected
+
+    class ANSIProxy(HubProxyProvider):
+        provider_name = "ansi2"
+        manifest = SimpleNamespace(version=version)
+
+    hint = AnimeSearchHint(42, 2, 15, 123, 3, "Second part")
+    official = OfficialEpisode(42, 2, 15, 900, "Episode title", date(2025, 1, 1))
+    context = OwnedAnimeResolution(hint, official)
+    runtime = Mock()
+    runtime.resolve.return_value = context
+    runtime.verify.return_value = True
+    runtime.revalidate.return_value = context
+    monkeypatch.setattr(anime_runtime, "configured_runtime", lambda: runtime)
+    video = Episode("/media/show.mkv", "Show", 2, 15)
+    video.series_tvdb_id = 42
+    video.arr_instance_id = 7
+    video.sonarrSeriesId = 21
+    video.sonarrEpisodeId = 112
+    selection = {"schema": 3, "provider": "ansi2", "purpose": "search_only",
+                 "hint": hint.for_video({"kind": "episode", "series_tvdb_id": 42,
+                                         "season": 2, "episode": 15}),
+                 "file_id": "5", "subtitle_id": "6",
+                 "detail_url": "https://example.test/napisy/6",
+                 "anime_url": "https://example.test/anime/7/test"}
+    content = b"fixture"
+    worker = Mock()
+    worker.request.side_effect = [
+        SimpleNamespace(payload={"candidates": [{
+            "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+            "provider_payload": selection, "matches": ["series", "season", "episode"],
+        }]}, events=[]),
+        SimpleNamespace(payload={"content_b64": base64.b64encode(content).decode(),
+                                 "content_sha256": _sha256(content), "empty": False}, events=[]),
+    ]
+    proxy = ANSIProxy(worker_client=worker)
+    proxy.admit = lambda: True
+    rows = proxy.list_subtitles(video, {Language("pol")})
+    assert len(rows) == 1
+    assert rows[0]._anime_runtime_owner == (7, 21, 112, 42, 2, 15)
+    assert proxy.download_subtitle(rows[0])
+    assert rows[0].content == content
+    assert worker.request.call_args.args[0] == "download_anime_verified"
+    runtime.revalidate.assert_called_once_with(rows[0]._anime_runtime_owner, hint, official)
+    runtime.revalidate.return_value = None
+    with pytest.raises(SubtitleCandidateRejected):
+        proxy.download_subtitle(rows[0])
+    assert worker.request.call_count == 2
+
+
+def test_anime_verified_worker_disabled_by_default(monkeypatch):
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    from provider_hub.worker_runner import _handle
+    provider = SimpleNamespace(download_anime_verified=Mock(return_value=b"fixture"))
+    monkeypatch.delenv("BAZARR_PROVIDER_HUB_ANIME_RUNTIME", raising=False)
+    with pytest.raises(ValueError, match="not enabled"):
+        _handle(provider, "download_anime_verified", {})
+    provider.download_anime_verified.assert_not_called()
+    monkeypatch.setenv("BAZARR_PROVIDER_HUB_ANIME_RUNTIME", "1")
+    assert _handle(provider, "download_anime_verified", {})["content_b64"] == "Zml4dHVyZQ=="
