@@ -662,6 +662,7 @@ jobs:
             tests/bazarr/test_anime_resolver.py \
             tests/bazarr/test_anime_jikan.py \
             tests/bazarr/test_anime_anibridge.py \
+            tests/bazarr/test_anime_anilist.py \
             tests/bazarr/test_anime_season.py \
             tests/bazarr/test_package_info_location.py \
             tests/bazarr/test_translate_owner_threading.py \

@@ -544,3 +544,55 @@ Do not claim byte stability across requests, synchronization, or
 full Wanted verification. Retest parsed content and exact per-response
 integrity, then build candidate RC8 after CI. No production changes,
 no media library writes, no Jikan.
+
+### 2026-12-03: asymmetric catalogue coverage and optional AniList supplement
+
+Black Clover TVDB 331753 S2: Sonarr lists 13 official rows; animap has
+TVDB episode-ID-backed candidates for 1--12 (AniList 195604, MAL 61967),
+but AniBridge v3 generated 2026-11-22 only maps 1--7. The latest inspected
+v3 asset has the same digest. The previous all-season policy rejected even
+the mutually agreed prefix when AniBridge, rather than animap, ran out.
+
+The local coverage check now accepts an absent suffix in either source.
+It still requires unique owner/official TVDB episode IDs, exact agreement
+before the first absence, and no conflicts, unsupported ranges, partial
+catalogue pairs, holes, duplicated targets, or later reappearance of a
+missing source. A missing suffix is allowed only with a single identity
+and ordinary one-to-one numbering. The agreed prefix needs no HTTP.
+
+For an episode beyond the jointly covered prefix, a narrowly bounded
+supplement can be explicitly enabled with SUBARRX_ANIME_ANILIST_ENABLED=1.
+It requires a nonempty jointly agreed prefix, an animap candidate backed
+by the exact TVDB episode ID, an entirely absent AniBridge episode pair
+(not an ambiguous or unsupported mapping), unique identical AniBridge
+season identities, and matching direct public AniList Media id/idMal.
+For the requested episode and every preceding episode, the UTC airing
+date must match the owning Sonarr row exactly and the airing timestamp
+must have passed. Only TV, complete single-page schedules (up to 50
+episodes), contiguous unique numbers/dates are accepted. The query goes
+only to https://graphql.anilist.co, without authentication, redirect,
+bulk prefetch, disk cache, or user information. Bounded in-memory cache
+(64 entries, 10 minutes), minimum request interval 3 seconds, HTTP 429
+cooldown, bounded response size and request timeouts; no stale-on-error
+admission. An unavailable or discrepant schedule fails closed. No Jikan
+is required and no network call is made for already verified local paths.
+
+This is supplementary episode-date evidence plus matching catalogue
+identity and a locally agreed one-to-one prefix, not independent proof of
+MAL episode numbering. The existing provider still checks the exact MAL
+identity, selected episode and file; download revalidation repeats the
+owner and crosswalk checks. It does not extrapolate beyond animap's
+covered range or accept shifted/split numbering through this supplement.
+The opt-in is off by default; no production setting was changed here.
+API terms: https://docs.anilist.co/guide/terms-of-use
+
+Local validation on the RC8 runtime with only the candidate anime module
+overlaid, a disposable SQLite database, exact observed official S2 TVDB
+episode IDs/dates and a fixture Sonarr server: episodes 1--7 verified
+locally, 8--9 verified against the live AniList schedule (one API request),
+10--13 rejected (not yet aired or absent mapping). Native ANSI2 0.1.17
+worker search returned 3/2/2/2 candidates for E01/E07/E08/E09, respectively.
+The native E09 download passed host-side revalidation but the source
+returned HTTP 429; that download and the final built-image/production
+tests are not verified. No retry against ANSI2 while rate limited, no
+production configuration, database or media writes.

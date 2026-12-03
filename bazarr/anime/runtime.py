@@ -14,7 +14,8 @@ from .anibridge import AniBridgeEpisodeIndex
 from .corroboration import compare_mal_episode
 from .jikan import JikanEpisodeClient, JikanError
 from .resolver import AnimeEpisodeIndex, MAX_DATASET_BYTES
-from .sonarr import resolve_owned_sonarr_context, strict_crosswalk_agrees
+from .sonarr import resolve_owned_sonarr_context, strict_crosswalk_agrees, bridge_pair_absent
+from .anilist import AniListScheduleClient
 
 logger = logging.getLogger(__name__)
 
@@ -48,12 +49,13 @@ def manual_map_blocks_hint(config, video):
 
 
 class AnimeRuntime:
-    def __init__(self, bridge, animap, metadata, database, *, client_factory=None):
+    def __init__(self, bridge, animap, metadata, database, *, client_factory=None, anilist=None):
         self.bridge = bridge
         self.animap = animap
         self.metadata = metadata
         self.database = database
         self.client_factory = client_factory
+        self.anilist = anilist
 
     def resolve(self, video):
         if owner_key(video) is None:
@@ -61,7 +63,8 @@ class AnimeRuntime:
         try:
             return resolve_owned_sonarr_context(
                 video, self.database, self.bridge, self.animap, self.metadata,
-                client_factory=self.client_factory, allow_fallback=True, prefer_crosswalk=True)
+                client_factory=self.client_factory, allow_fallback=True, prefer_crosswalk=True,
+                anilist=self.anilist)
         except Exception as exc:
             logger.warning("Anime owner metadata unavailable (%s)", type(exc).__name__)
             return None
@@ -77,7 +80,22 @@ class AnimeRuntime:
         try:
             if strict_crosswalk_agrees(official, h, self.bridge, self.animap):
                 return True
-            target = self.bridge.resolve(h.tvdb_series_id, h.season, h.episode).mal
+            other = self.bridge.resolve(h.tvdb_series_id, h.season, h.episode)
+            if context.anilist_dates:
+                if (self.anilist is None or not bridge_pair_absent(other)
+                        or h.mal_episode != h.episode or len(context.anilist_dates) != h.episode
+                        or context.anilist_dates[-1] != official.air_date):
+                    return False
+                base = self.animap.catalogue_candidate(h.tvdb_series_id, h.season, h.episode,
+                                                       tvdb_episode_id=official.episode_id)
+                cat = base.catalogue
+                if (base.status not in ("MAPPED", "CANDIDATE") or cat is None
+                        or cat.mal_ids != (h.mal_id,) or cat.anilist_episode != h.episode
+                        or self.bridge.season_ids(h.tvdb_series_id, h.season, "anilist") != (cat.anilist_id,)
+                        or self.bridge.season_ids(h.tvdb_series_id, h.season, "mal") != (h.mal_id,)):
+                    return False
+                return self.anilist.matches(cat.anilist_id, h.mal_id, context.anilist_dates)
+            target = other.mal
             if (target.status != "CANDIDATE" or target.episode is None
                     or (target.episode.catalogue_id, target.episode.episode)
                     != (h.mal_id, h.mal_episode)):
@@ -111,13 +129,14 @@ def _read_dataset(path):
 
 
 @lru_cache(maxsize=1)
-def _load_runtime(directory, bridge_sha, animap_sha, endpoint):
+def _load_runtime(directory, bridge_sha, animap_sha, endpoint, anilist_enabled=False):
     root = Path(directory)
     bridge = AniBridgeEpisodeIndex.from_bytes(_read_dataset(root / "anibridge.json"), bridge_sha)
     animap = AnimeEpisodeIndex.from_bytes(_read_dataset(root / "animap.json"), animap_sha)
     from app.database import database
     metadata = JikanEpisodeClient(endpoint, root / "cache") if endpoint else None
-    return AnimeRuntime(bridge, animap, metadata, database)
+    anilist = AniListScheduleClient() if anilist_enabled else None
+    return AnimeRuntime(bridge, animap, metadata, database, anilist=anilist)
 
 
 def configured_runtime():
@@ -130,7 +149,10 @@ def configured_runtime():
     if not all(values):
         return None
     try:
-        return _load_runtime(*values, os.environ.get("SUBARRX_ANIME_JIKAN_URL"))
+        args = (*values, os.environ.get("SUBARRX_ANIME_JIKAN_URL"))
+        if os.environ.get("SUBARRX_ANIME_ANILIST_ENABLED") == "1":
+            return _load_runtime(*args, True)
+        return _load_runtime(*args)
     except (OSError, ValueError, TypeError, JikanError):
         logger.warning("Anime resolver unavailable: local snapshot or endpoint configuration invalid")
         return None

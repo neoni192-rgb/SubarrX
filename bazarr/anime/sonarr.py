@@ -65,6 +65,7 @@ class OwnedAnimeResolution:
     hint: AnimeSearchHint
     official: OfficialEpisode | None
     season_agreement: bool = False
+    anilist_dates: tuple[date, ...] = ()
 
 
 def strict_crosswalk_agrees(official, hint, bridge, animap):
@@ -93,74 +94,119 @@ def strict_crosswalk_agrees(official, hint, bridge, animap):
             and al.episode == mal.episode)
 
 
-def default_season_agrees(tvdb, season, rows, local, bridge, animap, *, requested_episode):
-    """Require whole-season agreement or a verified, simple contiguous prefix.
+@dataclass(frozen=True, slots=True)
+class SeasonCoverage:
+    agreed: int
+    animap_covered: int
+    identity: tuple[int, int] | None
 
-    Only absent mappings at the tail can be skipped. Never admit an episode
-    outside the agreed prefix, an ambiguous placement, or a conflicting ID.
-    The local snapshots are consistency evidence, not independent sources.
+
+def bridge_pair_absent(result):
+    return (result.status == "NOT_FOUND"
+            and result.reason == "incomplete_catalogue_pair"
+            and result.anilist.status == result.mal.status == "NOT_FOUND"
+            and result.anilist.episode is None and result.mal.episode is None)
+
+
+def season_coverage(tvdb, season, rows, local, bridge, animap):
+    """Allow missing suffixes on either side, never holes or contradictions.
+
+    Full exact agreement can include split seasons/offsets. Once either
+    source runs out, all remaining available coordinates must be the same
+    single catalogue pair with one-to-one numbering. A missing source may
+    not reappear. Only the jointly covered prefix is locally verified.
     """
     if bridge is None or animap is None or not 1 <= local.episode_count <= 1000:
-        return False
+        return None
     selected = sorted((r for r in rows if r["seasonNumber"] == season),
                       key=lambda row: row["episodeNumber"])
-    if ([row["episodeNumber"] for row in selected] != list(range(1, local.episode_count + 1))
-            or not 1 <= requested_episode <= local.episode_count):
-        return False
-    ids = set()
-    targets = set()
+    if [r["episodeNumber"] for r in selected] != list(range(1, local.episode_count + 1)):
+        return None
+    ids, targets = set(), set()
     identity = None
     simple = True
-    missing_tail = False
-    verified = 0
+    animap_missing = bridge_missing = False
+    agreed = animap_covered = 0
     for row in selected:
         eid, ep = row.get("tvdbId"), row["episodeNumber"]
         if not _positive(eid) or eid in ids:
-            return False
+            return None
         ids.add(eid)
         base = animap.catalogue_candidate(tvdb, season, ep, tvdb_episode_id=eid)
         other = bridge.resolve(tvdb, season, ep)
         al, mal = other.anilist.episode, other.mal.episode
-        direct = (other.status == "CANDIDATE"
-                  and other.anilist.status == other.mal.status == "CANDIDATE"
-                  and al is not None and mal is not None)
-        if base.status == "NOT_FOUND" and base.reason == "no_candidate_placement":
-            # Only an unambiguous single catalogue with ordinary numbering
-            # may use a missing suffix. Conflicting or competing tails fail.
-            if not simple or identity is None or ep <= requested_episode:
-                return False
-            if direct:
-                if ((al.catalogue_id, mal.catalogue_id) != identity
-                        or al.episode != ep or mal.episode != ep):
-                    return False
-            elif not (other.status == "NOT_FOUND"
-                      and other.reason == "incomplete_catalogue_pair"
-                      and other.anilist.status == other.mal.status == "NOT_FOUND"
-                      and al is None and mal is None):
-                return False
-            missing_tail = True
+        base_absent = base.status == "NOT_FOUND" and base.reason == "no_candidate_placement"
+        other_absent = bridge_pair_absent(other)
+        if not base_absent and (animap_missing or base.status not in ("MAPPED", "CANDIDATE")
+                                or base.catalogue is None or len(base.catalogue.mal_ids) != 1):
+            return None
+        if not other_absent and (bridge_missing or other.status != "CANDIDATE"
+                                or other.anilist.status != "CANDIDATE"
+                                or other.mal.status != "CANDIDATE" or al is None or mal is None
+                                or al.episode != mal.episode):
+            return None
+        if not base_absent:
+            cat = base.catalogue
+            base_pair = (cat.anilist_id, cat.mal_ids[0])
+            animap_covered = ep
+        if not other_absent:
+            bridge_pair = (al.catalogue_id, mal.catalogue_id)
+        if base_absent or other_absent:
+            if not simple or identity is None or not agreed:
+                return None
+            if not base_absent and (base_pair != identity or cat.anilist_episode != ep):
+                return None
+            if not other_absent and (bridge_pair != identity or al.episode != ep):
+                return None
+            animap_missing |= base_absent
+            bridge_missing |= other_absent
             continue
-        if (missing_tail or base.status not in ("MAPPED", "CANDIDATE")
-                or base.catalogue is None or not direct):
-            return False
-        if (base.catalogue.mal_ids != (mal.catalogue_id,)
-                or (base.catalogue.anilist_id, base.catalogue.anilist_episode)
-                != (al.catalogue_id, al.episode) or al.episode != mal.episode):
-            return False
+        if (base_pair != bridge_pair or cat.anilist_episode != al.episode):
+            return None
         target = (mal.catalogue_id, mal.episode)
         if target in targets:
-            return False
+            return None
         targets.add(target)
         if identity is None:
-            identity = (al.catalogue_id, mal.catalogue_id)
-        simple = (simple and identity == (al.catalogue_id, mal.catalogue_id)
-                  and al.episode == ep and mal.episode == ep)
-        verified += 1
-    return requested_episode <= verified
+            identity = bridge_pair
+        simple = simple and identity == bridge_pair and al.episode == ep
+        agreed += 1
+    return SeasonCoverage(agreed, animap_covered, identity if simple else None)
+
+
+def default_season_agrees(tvdb, season, rows, local, bridge, animap, *, requested_episode):
+    coverage = season_coverage(tvdb, season, rows, local, bridge, animap)
+    return coverage is not None and 1 <= requested_episode <= coverage.agreed
+
+
+def anilist_tail_dates(tvdb, season, episode, rows, local, bridge, animap, client):
+    """Supplement a missing AniBridge suffix, never a conflicting mapping."""
+    from .anilist import MAX_SCHEDULE
+
+    if client is None or not 1 <= episode <= MAX_SCHEDULE:
+        return None
+    coverage = season_coverage(tvdb, season, rows, local, bridge, animap)
+    if (coverage is None or coverage.identity is None
+            or not 1 <= coverage.agreed < episode <= coverage.animap_covered):
+        return None
+    al_id, mal_id = coverage.identity
+    if (bridge.season_ids(tvdb, season, "anilist") != (al_id,)
+            or bridge.season_ids(tvdb, season, "mal") != (mal_id,)):
+        return None
+    selected = sorted((r for r in rows if r["seasonNumber"] == season
+                       and r["episodeNumber"] <= episode), key=lambda r: r["episodeNumber"])
+    try:
+        dates = tuple(date.fromisoformat(r["airDate"]) for r in selected)
+    except (KeyError, ValueError, TypeError):
+        return None
+    if len(dates) != episode or not client.matches(al_id, mal_id, dates):
+        return None
+    return mal_id, dates
 
 
 def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
-                                 client_factory=None, allow_fallback=False, prefer_crosswalk=False):
+                                 client_factory=None, allow_fallback=False, prefer_crosswalk=False,
+                                 anilist=None):
     """Read the exact owning Sonarr instance; no default-instance substitution.
 
     This opt-in adapter is not yet registered as a runtime refiner. It uses
@@ -220,8 +266,15 @@ def resolve_owned_sonarr_context(video, database, bridge, animap, metadata, *,
                     return OwnedAnimeResolution(direct, official, season_agreement=True)
                 if metadata is None and show["seriesType"] == "anime":
                     return OwnedAnimeResolution(direct, official)
+            elif (prefer_crosswalk and title and anilist is not None
+                  and bridge_pair_absent(bridge.resolve(tvdb, season, episode))):
+                tail = anilist_tail_dates(tvdb, season, episode, rows, local, bridge, animap, anilist)
+                if tail is not None:
+                    mal_id, dates = tail
+                    hint = AnimeSearchHint(tvdb, season, episode, mal_id, episode, title)
+                    return OwnedAnimeResolution(hint, official, anilist_dates=dates)
         # Standard is a Sonarr numbering mode, not proof of anime identity.
-        # Admit it only through the explicit agreeing local crosswalk above.
+        # Admit it only through the verified crosswalk or bounded supplement above.
         if show["seriesType"] != "anime" or metadata is None:
             return None
         hint = resolve_search_hint(tvdb, season, episode, local, bridge, animap, metadata)
