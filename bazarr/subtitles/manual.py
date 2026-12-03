@@ -226,6 +226,10 @@ def manual_download_subtitle(path, audio_language, hi, forced, subtitle, provide
     if not video:
         raise JobFailed(f'Could not read the video file {path}. Check that it exists and that the path '
                                f'mapping is right.')
+    if getattr(subtitle, "_anime_runtime_owner", None) is not None:
+        from anime.runtime import owner_key
+        if owner_key(video) != subtitle._anime_runtime_owner:
+            raise JobFailed("Anime subtitle search result belongs to a different episode; search again.")
     try:
         if provider:
             download_subtitles([subtitle], _get_pool(media_type, profile_id, context=context)

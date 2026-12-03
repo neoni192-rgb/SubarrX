@@ -81,7 +81,16 @@ class HubWorkerSubtitle(Subtitle):
             self._worker_matches = base
         matches = set(base)
         release_info = getattr(self, "release_info", None)
-        if release_info:
+        if self.provider_name == "ansi2":
+            # ANSI2 supplies a single declared sync group, not a release name.
+            # Guessit would infer absent year/streaming metadata as matches and
+            # allow partial group matches. Only exact group evidence belongs here.
+            video_group = getattr(video, "release_group", None)
+            if (isinstance(release_info, str) and isinstance(video_group, str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", release_info)
+                    and release_info.casefold() == video_group.strip().casefold()):
+                matches.add("release_group")
+        elif release_info:
             try:
                 from subliminal_patch.providers.utils import update_matches
 
@@ -131,10 +140,10 @@ def language_from_payload(payload: dict[str, Any]):
     return Language(str(alpha3), country, **kwargs)
 
 
-def video_to_payload(video) -> dict[str, Any]:
+def video_to_payload(video, *, anime_search_hint=None) -> dict[str, Any]:
     is_episode = isinstance(video, Episode)
     is_movie = isinstance(video, Movie)
-    return {
+    payload = {
         "kind": "episode" if is_episode else "movie" if is_movie else video.__class__.__name__.lower(),
         "name": getattr(video, "name", None),
         "original_path": getattr(video, "original_path", None),
@@ -184,6 +193,33 @@ def video_to_payload(video) -> dict[str, Any]:
             "sonarrEpisodeId": getattr(video, "sonarrEpisodeId", None),
         },
     }
+
+    if anime_search_hint is not None:
+        from anime.search_hint import AnimeSearchHint
+        if not isinstance(anime_search_hint, AnimeSearchHint):
+            raise WorkerProtocolError("anime search hint must be host-generated")
+        hint = anime_search_hint.for_video(payload)
+        if hint is not None:
+            payload["anime_search_hint"] = hint
+    return payload
+
+def anime_probe_result(payload):
+    """Validate a read-only catalogue observation, never a subtitle candidate."""
+    if not isinstance(payload, dict) or set(payload) != {"status", "anime_id", "detail_count"}:
+        raise WorkerProtocolError("invalid anime probe response")
+    status = payload["status"]
+    anime_id = payload["anime_id"]
+    count = payload["detail_count"]
+    if status not in ("FOUND", "NOT_FOUND", "AMBIGUOUS", "UNSUPPORTED", "UNAVAILABLE"):
+        raise WorkerProtocolError("invalid anime probe status")
+    if type(count) is not int or not 0 <= count <= 100:
+        raise WorkerProtocolError("invalid anime probe count")
+    if status == "FOUND":
+        if type(anime_id) is not int or not 0 < anime_id < (1 << 63) or count == 0:
+            raise WorkerProtocolError("invalid anime probe identity")
+    elif anime_id is not None or count != 0:
+        raise WorkerProtocolError("unexpected identity in unsuccessful anime probe")
+    return dict(payload)
 
 
 # Display metadata is worker-controlled and cosmetic. It must never replace the
