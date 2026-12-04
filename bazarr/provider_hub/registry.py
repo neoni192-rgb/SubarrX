@@ -75,7 +75,7 @@ def _global_worker_timeout():
 
 
 def _ansi2_shared_state_dir():
-    """One host-owned, persistent state scope for every ANSI2 0.1.18 worker.
+    """One host-owned, persistent state scope for every ANSI2 0.1.19 worker.
 
     Never place mutable request state in an immutable provider bundle. Do not
     fall back to per-worker state if this scope cannot be provisioned.
@@ -146,7 +146,7 @@ class HubProxyProvider(Provider):
 
     def _supports_anime_runtime(self):
         return (self.provider_name == "ansi2"
-                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17", "0.1.18"))
+                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17", "0.1.19"))
 
     def _worker(self):
         if self.worker_client:
@@ -161,7 +161,7 @@ class HubProxyProvider(Provider):
                 "BAZARR_PROVIDER_HUB_MANIFEST": manifest_json,
             }
             if (self.provider_name == "ansi2"
-                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.18"):
+                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.19"):
                 env["SUBARRX_ANSI2_STATE_DIR"] = _ansi2_shared_state_dir()
             if self._supports_anime_runtime() and os.environ.get("SUBARRX_ANIME_RESOLVER_ENABLED") == "1":
                 env["BAZARR_PROVIDER_HUB_ANIME_RUNTIME"] = "1"

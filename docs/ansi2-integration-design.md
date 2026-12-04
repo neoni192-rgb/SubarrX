@@ -600,7 +600,7 @@ production configuration, database or media writes.
 
 ## RATE-001 ? shared ANSI2 request admission scope (candidate)
 Host companion to ANSI2 issue #10; SubarrX issue #21. Only exact ANSI2
-0.1.18 is newly recognized by the existing host-verified runtime.
+0.1.19 is newly recognized by the existing host-verified runtime.
 Every native worker of that exact provider/version receives the same
 host-provisioned private persistent provider_hub/ansi2-runtime directory
 through SUBARRX_ANSI2_STATE_DIR, independent of bundle or pool instance.
@@ -613,4 +613,5 @@ rate policy. The directory is local application state, not an immutable
 package or media directory. No production state is migrated or changed
 by this PR. No new release or installation until separately authorized.
 
-Local focused host tests: 9 passed (new exact-version scope and existing\nowner revalidation); existing worker error/Retry-After suite: 86 passed.\nBoth runs used an isolated Linux test container without network or production\nmounts. Exact native combined-candidate acceptance remains pending.\n
+Local focused host tests: 9 passed (new exact-version scope and existing\nowner revalidation); existing worker error/Retry-After suite: 86 passed.\nBoth runs used an isolated Linux test container without network or production\nmounts. Combined native synthetic IPC fixture PASS with final 0.1.19: two distinct workers share one state, 3+1 search requests, fresh file succeeds, Retry-After 900 s reaches host APIThrottled and third worker is denied without HTTP. 12 synthetic HTTP attempts, 2 file attempts, 1 source 429; minimum measured gap 3.006 s, file gap 15.120 s. Official owner evidence mocked; no production mounts or live HTTP. Host focused tests rerun for exact 0.1.19 scope: 9 PASS.\n
+Initial 0.1.18 candidate is superseded, not enabled by this host. Its package identity remains immutable. 0.1.19 corrects the actual request start spacing observed during native synthetic IPC; all host boundaries remain unchanged.

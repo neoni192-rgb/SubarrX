@@ -8608,7 +8608,7 @@ def test_anime_download_pilot_disabled_by_default(monkeypatch):
 
 
 
-@pytest.mark.parametrize("version", ["0.1.16", "0.1.17", "0.1.18"])
+@pytest.mark.parametrize("version", ["0.1.16", "0.1.17", "0.1.19"])
 def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch, version):
     from datetime import date
     from types import SimpleNamespace
@@ -8681,10 +8681,10 @@ def test_anime_verified_worker_disabled_by_default(monkeypatch):
     assert _handle(provider, "download_anime_verified", {})["content_b64"] == "Zml4dHVyZQ=="
 
 @pytest.mark.parametrize("provider,version,shared", [
-    ("ansi2", "0.1.18", True),
+    ("ansi2", "0.1.19", True),
     ("ansi2", "0.1.17", False),
-    ("ansi2", "0.1.19", False),
-    ("other", "0.1.18", False),
+    ("ansi2", "0.1.18", False),
+    ("other", "0.1.19", False),
 ])
 def test_ansi2_shared_request_state_scoped_to_exact_provider_version(monkeypatch, tmp_path, provider, version, shared):
     from types import SimpleNamespace
@@ -8722,7 +8722,7 @@ def test_ansi2_shared_request_state_unavailable_fails_closed(monkeypatch, tmp_pa
 
     class Proxy(registry.HubProxyProvider):
         provider_name = "ansi2"
-        manifest = SimpleNamespace(version="0.1.18")
+        manifest = SimpleNamespace(version="0.1.19")
         manifest_json = "{}"
         bundle_path = tmp_path / "bundle"
 
