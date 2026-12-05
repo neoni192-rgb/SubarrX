@@ -615,3 +615,22 @@ by this PR. No new release or installation until separately authorized.
 
 Local focused host tests: 9 passed (new exact-version scope and existing\nowner revalidation); existing worker error/Retry-After suite: 86 passed.\nBoth runs used an isolated Linux test container without network or production\nmounts. Combined native synthetic IPC fixture PASS with final 0.1.19: two distinct workers share one state, 3+1 search requests, fresh file succeeds, Retry-After 900 s reaches host APIThrottled and third worker is denied without HTTP. 12 synthetic HTTP attempts, 2 file attempts, 1 source 429; minimum measured gap 3.006 s, file gap 15.120 s. Official owner evidence mocked; no production mounts or live HTTP. Host focused tests rerun for exact 0.1.19 scope: 9 PASS.\n
 Initial 0.1.18 candidate is superseded, not enabled by this host. Its package identity remains immutable. 0.1.19 corrects the actual request start spacing observed during native synthetic IPC; all host boundaries remain unchanged.
+
+
+### RATE-001 ? B-01 targeted remediation, ANSI2 0.1.20
+Only 0.1.20 is newly supported (0.1.18/0.1.19 superseded, never
+installed). The proxy maps exact ANSI2 0.1.20 provider-coded PacingBusy
+for search, download and download_anime_verified to existing
+ProviderBusyError in both gated and ungated paths. State infrastructure
+and source transport failures retain generic WorkerError semantics;
+429/cooldown retains APIThrottled. No global worker ABI expansion.
+No change to the resolver, provider ownership, cache or interval policy.
+Native B-01 synthetic HTTP fixture: actual shared mutex held across
+four verified/manual search/download operations; all defer, no extra
+HTTP and no 429 increment; invalid fixture DB remains infrastructure error.
+Full combined native fixture repeated: 3.005s/15.029s minimum gaps, 900s
+Retry-After, third worker sends zero HTTP. Host focused tests 132 PASS
+(36 new IPC scoped-error cases plus exact version/runtime coverage).
+Targeted B-03 base alignment: candidate reviewed against current main
+9ef85784b03b770a0a2fc7336112319ad6cca18b; main-only delta is RC2 docs.
+No writes to main/develop; no production deployment or real ANSI2 traffic.

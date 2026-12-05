@@ -75,7 +75,7 @@ def _global_worker_timeout():
 
 
 def _ansi2_shared_state_dir():
-    """One host-owned, persistent state scope for every ANSI2 0.1.19 worker.
+    """One host-owned, persistent state scope for every ANSI2 0.1.20 worker.
 
     Never place mutable request state in an immutable provider bundle. Do not
     fall back to per-worker state if this scope cannot be provisioned.
@@ -129,9 +129,9 @@ class HubProxyProvider(Provider):
     def _gated_request(self, op, request, timeout):
         # The worker cannot raise what the pool catches, so its two refusals
         # are translated here. Imported late: some suites stub subliminal_patch.
-        if self.admit is None:
-            return self._worker().request(op, request, timeout=timeout)
         try:
+            if self.admit is None:
+                return self._worker().request(op, request, timeout=timeout)
             return self._worker().request(op, request, timeout=timeout, admit=self.admit)
         except RequestNotAdmitted as error:
             from subliminal_patch.core import ProviderExcludedWhileQueuedError
@@ -139,6 +139,18 @@ class HubProxyProvider(Provider):
         except WorkerBusy as error:
             from subliminal_patch.core import ProviderBusyError
             raise ProviderBusyError(self.provider_name) from error
+        except WorkerError as error:
+            # Only the reviewed ANSI2 ABI may report a local pacing deferral.
+            # Other worker failures (including state corruption and transport)
+            # retain the existing failure/backoff semantics.
+            if (self.provider_name == "ansi2"
+                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.20"
+                    and op in ("search", "download", "download_anime_verified")
+                    and error.code == "provider"
+                    and error.remote_class_name == "PacingBusy"):
+                from subliminal_patch.core import ProviderBusyError
+                raise ProviderBusyError(self.provider_name) from error
+            raise
 
     @classmethod
     def check(cls, video):
@@ -146,7 +158,7 @@ class HubProxyProvider(Provider):
 
     def _supports_anime_runtime(self):
         return (self.provider_name == "ansi2"
-                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17", "0.1.19"))
+                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17", "0.1.20"))
 
     def _worker(self):
         if self.worker_client:
@@ -161,7 +173,7 @@ class HubProxyProvider(Provider):
                 "BAZARR_PROVIDER_HUB_MANIFEST": manifest_json,
             }
             if (self.provider_name == "ansi2"
-                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.19"):
+                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.20"):
                 env["SUBARRX_ANSI2_STATE_DIR"] = _ansi2_shared_state_dir()
             if self._supports_anime_runtime() and os.environ.get("SUBARRX_ANIME_RESOLVER_ENABLED") == "1":
                 env["BAZARR_PROVIDER_HUB_ANIME_RUNTIME"] = "1"
