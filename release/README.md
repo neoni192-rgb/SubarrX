@@ -4,7 +4,8 @@ SubarrX retains the Bazarr/Bazarr+ source history, GPL-3.0 and upstream notices.
 The local candidate uses the unchanged LavX 2.7.2 runtime pinned in
 `subarrx.Dockerfile`, and the application tree from the reviewed SubarrX
 commit. The frontend must be the verified UI artifact from Standard CI for
-the same pull request with an equivalent merge tree. The internal application
+the same pull request with an equivalent merge tree, or the successful exact
+main push CI of that reviewed PR's actual merge commit (explicit mode below). The internal application
 version remains 2.7.2 for compatibility. The image label and the stamped
 package_info identify the SubarrX release candidate. The original source
 archive remains unchanged; the generated package_info is included in the
@@ -18,6 +19,26 @@ and Docker for the optional build. Run from a trusted clone of SubarrX.
 ```text
 python release/prepare.py --head FULL_COMMIT --pr PR_NUMBER --run CI_RUN --artifact UI_ARTIFACT_ID --version 1.0.0-rc.2 --created UTC_ISO_TIMESTAMP --output NEW_EMPTY_PATH --build
 ```
+
+For a reviewed PR already merged into main, fetch main and use the explicit
+main-CI mode with the reviewed PR head (not the merge SHA) and the main push
+run/artifact IDs:
+
+    git fetch origin main
+    python release/prepare.py --main-ci --head REVIEWED_PR_HEAD --pr PR_NUMBER --run MAIN_PUSH_CI_RUN --artifact MAIN_UI_ARTIFACT_ID --version 1.0.0-rc.10 --created UTC_ISO_TIMESTAMP --output NEW_EMPTY_PATH --build
+
+This mode requires the closed merged PR into this repository's main, its
+actual two-parent merge (reviewed head and base), identical source tree,
+local merge ancestry in current main, and exact successful push CI from
+this repository/main at that merge commit. The UI artifact must belong
+to that run, repository, branch and merge SHA, and pass the existing ZIP
+digest and extraction checks. Both modes require completed successful
+Standard CI and a successful frontend build. The original PR mode still
+requires its explicit PR association; main-CI mode is never an automatic
+fallback. No arbitrary push, manual dispatch, unrelated PR or different
+tree is accepted. Review and deployment authorization remain external
+gates; this tool does not authorize either. Provenance records CI mode,
+CI head and reviewed PR separately from source HEAD.
 
 Omit `--build` to prepare and verify the context without building an image.
 The script verifies PR and CI identity, merge-tree equivalence, the successful

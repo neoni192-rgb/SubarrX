@@ -65,6 +65,59 @@ def stamp_package_info(path, version):
     path.write_bytes(stamped)
 
 
+
+def verify_ci_identity(head, tree, pr_number, run_id, pr, workflow, merge, *, main_ci=False):
+    """Return the exact artifact head, preserving both independent identity checks."""
+    if pr["number"] != pr_number or pr["head"]["sha"] != head:
+        raise RuntimeError("PR head mismatch")
+    if pr["base"]["repo"]["full_name"] != REPO:
+        raise RuntimeError("PR repository mismatch")
+    if (workflow["id"] != run_id or workflow["repository"]["full_name"] != REPO
+            or workflow["path"].split("@")[0] != ".github/workflows/ci.yml"):
+        raise RuntimeError("Unexpected CI workflow")
+    if workflow["status"] != "completed" or workflow["conclusion"] != "success":
+        raise RuntimeError("Standard CI not successful")
+    if merge["sha"] != pr["merge_commit_sha"] or merge["tree"]["sha"] != tree:
+        raise RuntimeError("PR merge tree mismatch")
+    if not main_ci:
+        if workflow["event"] != "pull_request" or workflow["head_sha"] != head:
+            raise RuntimeError("PR or CI head mismatch")
+        if not any(p["number"] == pr_number for p in workflow["pull_requests"]):
+            raise RuntimeError("CI is not associated with this PR")
+        return head
+    # An explicit alternative, not a fallback for a failed PR provenance check.
+    # Only a completed push CI on the actual two-parent merge into this main.
+    if pr["merged"] is not True or pr["state"] != "closed" or pr["base"]["ref"] != "main":
+        raise RuntimeError("Expected merged PR into main")
+    if [p["sha"] for p in merge["parents"]] != [pr["base"]["sha"], head]:
+        raise RuntimeError("Unexpected PR merge parents")
+    if (workflow["event"] != "push" or workflow["head_branch"] != "main"
+            or workflow["head_repository"]["full_name"] != REPO
+            or workflow["head_sha"] != merge["sha"]):
+        raise RuntimeError("Expected exact merged main push CI")
+    main = api(f"repos/{REPO}/branches/main")["commit"]["sha"]
+    # Require the merged commit to remain in the trusted main history.
+    # An unavailable local Git object is an error, not an admission.
+    if subprocess.run(["git", "merge-base", "--is-ancestor", merge["sha"], main],
+                      check=False).returncode != 0:
+        raise RuntimeError("Merged PR not in current main history")
+    if run("git", "rev-parse", merge["sha"] + "^{tree}").decode().strip() != tree:
+        raise RuntimeError("Local merge tree mismatch")
+    return merge["sha"]
+
+
+def verify_ui_artifact(artifact, artifact_id, workflow, run_id, artifact_head, *, main_ci=False):
+    if (artifact["id"] != artifact_id or artifact["name"] != "ui" or artifact["expired"] is not False
+            or artifact["workflow_run"]["id"] != run_id
+            or artifact["workflow_run"]["head_sha"] != artifact_head):
+        raise RuntimeError("UI artifact identity mismatch")
+    if main_ci:
+        provenance = artifact["workflow_run"]
+        if (provenance["repository_id"] != workflow["repository"]["id"]
+                or provenance["head_repository_id"] != workflow["repository"]["id"]
+                or provenance["head_branch"] != "main"):
+            raise RuntimeError("UI artifact repository or branch mismatch")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--head", required=True)
@@ -75,6 +128,7 @@ def main():
     parser.add_argument("--created", required=True)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--build", action="store_true")
+    parser.add_argument("--main-ci", action="store_true", help="Use exact merged main push CI; fetch main first")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9a-f]{40}", args.head):
         parser.error("Use a full lowercase commit SHA")
@@ -85,23 +139,14 @@ def main():
     tree = run("git", "rev-parse", args.head + "^{tree}").decode().strip()
     pr = api(f"repos/{REPO}/pulls/{args.pr}")
     workflow = api(f"repos/{REPO}/actions/runs/{args.run}")
-    if pr["head"]["sha"] != args.head or workflow["head_sha"] != args.head:
-        raise RuntimeError("PR or CI head mismatch")
-    if workflow["event"] != "pull_request" or workflow["path"].split("@")[0] != ".github/workflows/ci.yml":
-        raise RuntimeError("Unexpected CI workflow")
-    if not any(p["number"] == args.pr for p in workflow["pull_requests"]):
-        raise RuntimeError("CI is not associated with this PR")
     merge = api(f"repos/{REPO}/git/commits/{pr['merge_commit_sha']}")
-    if merge["tree"]["sha"] != tree:
-        raise RuntimeError("PR merge tree mismatch")
+    artifact_head = verify_ci_identity(args.head, tree, args.pr, args.run, pr, workflow, merge,
+                                       main_ci=args.main_ci)
     jobs = json.loads(run("gh", "run", "view", str(args.run), "--repo", REPO, "--json", "jobs"))["jobs"]
     if not any(j["name"] == "Frontend build" and j["conclusion"] == "success" for j in jobs):
         raise RuntimeError("Frontend build not successful")
     artifact = api(f"repos/{REPO}/actions/artifacts/{args.artifact}")
-    if (artifact["name"] != "ui" or artifact["expired"]
-            or artifact["workflow_run"]["id"] != args.run
-            or artifact["workflow_run"]["head_sha"] != args.head):
-        raise RuntimeError("UI artifact identity mismatch")
+    verify_ui_artifact(artifact, args.artifact, workflow, args.run, artifact_head, main_ci=args.main_ci)
     ui = run("gh", "api", f"repos/{REPO}/actions/artifacts/{args.artifact}/zip")
     if artifact["digest"] != "sha256:" + sha(ui):
         raise RuntimeError("UI artifact digest mismatch")
@@ -134,6 +179,8 @@ def main():
     evidence = dict(head=args.head, tree=tree, merge=pr["merge_commit_sha"],
                     baseline=BASELINE, runtime=BASE, ci_run=args.run, ci_conclusion=workflow["conclusion"],
                     artifact=args.artifact, ui_sha256=sha(ui), source_sha256=sha(source),
+                    ci_mode="merged_main_push" if args.main_ci else "pull_request",
+                    ci_head=artifact_head, reviewed_pr=args.pr,
                     version=args.version, compatibility_version="2.7.2", created=args.created,
                     gitlinks=gitlinks, local_only=True)
     if args.build:
