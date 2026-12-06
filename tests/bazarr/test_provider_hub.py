@@ -8608,7 +8608,7 @@ def test_anime_download_pilot_disabled_by_default(monkeypatch):
 
 
 
-@pytest.mark.parametrize("version", ["0.1.16", "0.1.17"])
+@pytest.mark.parametrize("version", ["0.1.16", "0.1.17", "0.1.20"])
 def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch, version):
     from datetime import date
     from types import SimpleNamespace
@@ -8679,3 +8679,58 @@ def test_anime_verified_worker_disabled_by_default(monkeypatch):
     provider.download_anime_verified.assert_not_called()
     monkeypatch.setenv("BAZARR_PROVIDER_HUB_ANIME_RUNTIME", "1")
     assert _handle(provider, "download_anime_verified", {})["content_b64"] == "Zml4dHVyZQ=="
+
+@pytest.mark.parametrize("provider,version,shared", [
+    ("ansi2", "0.1.20", True),
+    ("ansi2", "0.1.17", False),
+    ("ansi2", "0.1.18", False),
+    ("ansi2", "0.1.19", False),
+    ("other", "0.1.20", False),
+])
+def test_ansi2_shared_request_state_scoped_to_exact_provider_version(monkeypatch, tmp_path, provider, version, shared):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from provider_hub import registry
+
+    class Proxy(registry.HubProxyProvider):
+        provider_name = provider
+        manifest = SimpleNamespace(version=version)
+        manifest_json = "{}"
+        bundle_path = tmp_path / "bundle"
+
+    factory = Mock(side_effect=lambda *args, **kwargs: Mock())
+    monkeypatch.setattr(registry, "ProviderWorkerClient", factory)
+    monkeypatch.setattr(registry, "provider_hub_dir", lambda: tmp_path)
+    monkeypatch.setenv("SUBARRX_ANIME_RESOLVER_ENABLED", "1")
+    for _ in range(2):
+        Proxy()._worker()
+    assert factory.call_count == 2
+    envs = [call.kwargs["env"] for call in factory.call_args_list]
+    assert ("SUBARRX_ANSI2_STATE_DIR" in envs[0]) is shared
+    assert envs[0] == envs[1]
+    if shared:
+        assert envs[0]["SUBARRX_ANSI2_STATE_DIR"] == str(tmp_path / "ansi2-runtime")
+        assert (tmp_path / "ansi2-runtime").is_dir()
+        assert envs[0]["BAZARR_PROVIDER_HUB_ANIME_RUNTIME"] == "1"
+    else:
+        assert not (tmp_path / "ansi2-runtime").exists()
+
+
+def test_ansi2_shared_request_state_unavailable_fails_closed(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from provider_hub import registry
+
+    class Proxy(registry.HubProxyProvider):
+        provider_name = "ansi2"
+        manifest = SimpleNamespace(version="0.1.20")
+        manifest_json = "{}"
+        bundle_path = tmp_path / "bundle"
+
+    (tmp_path / "ansi2-runtime").write_text("not a directory")
+    factory = Mock()
+    monkeypatch.setattr(registry, "ProviderWorkerClient", factory)
+    monkeypatch.setattr(registry, "provider_hub_dir", lambda: tmp_path)
+    with pytest.raises(registry.WorkerError, match="shared state directory unavailable"):
+        Proxy()._worker()
+    factory.assert_not_called()

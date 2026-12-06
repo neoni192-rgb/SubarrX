@@ -474,3 +474,33 @@ def test_download_candidate_rejection_crosses_worker_boundary(
     assert remote_error.remote_class_name == remote_name
     assert str(remote_error) == message
     assert error_worker.request("health", timeout=5).payload == {"initialized": True}
+
+@pytest.mark.parametrize("operation", ["search", "download", "download_anime_verified"])
+@pytest.mark.parametrize("provider,version,error_name,code,expected_busy", [
+    ("ansi2", "0.1.20", "PacingBusy", "provider", True),
+    ("ansi2", "0.1.20", "PacingUnavailable", "provider", False),
+    ("ansi2", "0.1.20", "SourceUnavailable", "provider", False),
+    ("ansi2", "0.1.19", "PacingBusy", "provider", False),
+    ("other", "0.1.20", "PacingBusy", "provider", False),
+    ("ansi2", "0.1.20", "PacingBusy", "transport", False),
+])
+@pytest.mark.parametrize("gated", [False, True])
+def test_ansi2_local_pacing_busy_exact_semantic_scope(response_worker, operation, provider, version, error_name, code, expected_busy, gated):
+    from types import SimpleNamespace
+    from provider_hub.registry import HubProxyProvider
+    from subliminal_patch.core import ProviderBusyError
+
+    # Actual NDJSON client/error deserialization, not a mock WorkerError.
+    worker = response_worker({"ok": False, "error": {
+        "code": code, "class_name": error_name, "message": "fixture",
+    }})
+    class Proxy(HubProxyProvider):
+        provider_name = provider
+        manifest = SimpleNamespace(version=version)
+    proxy = Proxy(worker_client=worker)
+    proxy.admit = (lambda: True) if gated else None
+    try:
+        with pytest.raises(ProviderBusyError if expected_busy else WorkerError):
+            proxy._gated_request(operation, {}, 5)
+    finally:
+        proxy.outcome_recorded()

@@ -20,7 +20,7 @@ from .migration import (
     validation_built_in_provider_ids,
 )
 from .protocol import candidate_from_worker, language_to_payload, video_to_payload, worker_download_to_content
-from .state import active_installations
+from .state import active_installations, provider_hub_dir
 from . import runtime_status
 from .worker import ProviderWorkerClient, RequestNotAdmitted, WorkerBusy, WorkerError, worker_command
 
@@ -74,6 +74,26 @@ def _global_worker_timeout():
     return value or _DEFAULT_GLOBAL_WORKER_TIMEOUT
 
 
+def _ansi2_shared_state_dir():
+    """One host-owned, persistent state scope for every ANSI2 0.1.20 worker.
+
+    Never place mutable request state in an immutable provider bundle. Do not
+    fall back to per-worker state if this scope cannot be provisioned.
+    """
+    path = provider_hub_dir().absolute() / "ansi2-runtime"
+    try:
+        path.mkdir(mode=0o700, exist_ok=True)
+        if path.is_symlink() or not path.is_dir():
+            raise OSError("invalid state directory")
+        if os.name == "posix":
+            info = path.stat()
+            if info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise OSError("insecure state directory")
+    except OSError as error:
+        raise WorkerError("ANSI2 shared state directory unavailable") from error
+    return str(path)
+
+
 class HubProxyProvider(Provider):
     provider_name = "providerhub"
     languages = set()
@@ -109,9 +129,9 @@ class HubProxyProvider(Provider):
     def _gated_request(self, op, request, timeout):
         # The worker cannot raise what the pool catches, so its two refusals
         # are translated here. Imported late: some suites stub subliminal_patch.
-        if self.admit is None:
-            return self._worker().request(op, request, timeout=timeout)
         try:
+            if self.admit is None:
+                return self._worker().request(op, request, timeout=timeout)
             return self._worker().request(op, request, timeout=timeout, admit=self.admit)
         except RequestNotAdmitted as error:
             from subliminal_patch.core import ProviderExcludedWhileQueuedError
@@ -119,6 +139,18 @@ class HubProxyProvider(Provider):
         except WorkerBusy as error:
             from subliminal_patch.core import ProviderBusyError
             raise ProviderBusyError(self.provider_name) from error
+        except WorkerError as error:
+            # Only the reviewed ANSI2 ABI may report a local pacing deferral.
+            # Other worker failures (including state corruption and transport)
+            # retain the existing failure/backoff semantics.
+            if (self.provider_name == "ansi2"
+                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.20"
+                    and op in ("search", "download", "download_anime_verified")
+                    and error.code == "provider"
+                    and error.remote_class_name == "PacingBusy"):
+                from subliminal_patch.core import ProviderBusyError
+                raise ProviderBusyError(self.provider_name) from error
+            raise
 
     @classmethod
     def check(cls, video):
@@ -126,7 +158,7 @@ class HubProxyProvider(Provider):
 
     def _supports_anime_runtime(self):
         return (self.provider_name == "ansi2"
-                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17"))
+                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17", "0.1.20"))
 
     def _worker(self):
         if self.worker_client:
@@ -140,6 +172,9 @@ class HubProxyProvider(Provider):
                 "BAZARR_PROVIDER_HUB_BUNDLE": str(bundle_path),
                 "BAZARR_PROVIDER_HUB_MANIFEST": manifest_json,
             }
+            if (self.provider_name == "ansi2"
+                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.20"):
+                env["SUBARRX_ANSI2_STATE_DIR"] = _ansi2_shared_state_dir()
             if self._supports_anime_runtime() and os.environ.get("SUBARRX_ANIME_RESOLVER_ENABLED") == "1":
                 env["BAZARR_PROVIDER_HUB_ANIME_RUNTIME"] = "1"
             self.worker_client = ProviderWorkerClient(
