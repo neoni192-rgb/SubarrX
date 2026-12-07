@@ -7,8 +7,10 @@ empty lists, and expired evidence is never returned after a failed refresh.
 """
 from dataclasses import dataclass
 from datetime import date
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
+import logging
 import math
 import os
 from pathlib import Path
@@ -31,10 +33,17 @@ MAX_EPISODES = 2000
 CACHE_VERSION = 1
 POSITIVE_TTL = 24 * 3600
 EMPTY_TTL = 1800
+TENRAI_API_ROOT = "https://api.tenrai.org/v1"
+PUBLIC_HOSTS = ("api.tenrai.org", "api.jikan.moe")
+logger = logging.getLogger(__name__)
 
 
 class JikanError(RuntimeError):
     """Metadata unavailable, malformed, or outside the fetch budget."""
+
+
+class JikanUnavailable(JikanError):
+    """An independently configured backup may be tried; no evidence was accepted."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +77,35 @@ def _base_url(value):
     # Accessing port also rejects malformed or out-of-range ports.
     _ = url.port
     return value.rstrip("/")
+
+
+def _endpoint(value):
+    """Keep local Jikan v4 and public Tenrai v1 roots distinct."""
+    base = _base_url(value)
+    url = urlsplit(base)
+    if url.hostname in PUBLIC_HOSTS:
+        version = "/v1" if url.hostname == "api.tenrai.org" else "/v4"
+        if url.scheme != "https" or url.port not in (None, 443) or url.path not in ("", version):
+            raise ValueError("Invalid public MAL API root")
+        # A legacy public Jikan configuration must never call the retired host.
+        return TENRAI_API_ROOT, TENRAI_API_ROOT, "tenrai"
+    if base.endswith("/v4"):
+        base = base[:-3]
+    return base, base + "/v4", "jikan"
+
+
+def _retry_after(value, now):
+    """Accept seconds or an HTTP-date; invalid/missing headers cool down for a minute."""
+    try:
+        try:
+            delay = float(value)
+        except (ValueError, TypeError):
+            delay = parsedate_to_datetime(value).timestamp() - now
+        if not math.isfinite(delay):
+            raise ValueError("Non-finite delay")
+        return max(1.0, delay)
+    except (ValueError, TypeError, OverflowError, AttributeError):
+        return 60.0
 
 
 def _date(value):
@@ -111,7 +149,7 @@ class JikanEpisodeClient:
 
     def __init__(self, base_url, cache_dir, *, session=None, clock=time.time,
                  monotonic=time.monotonic, sleep=time.sleep):
-        self.base_url = _base_url(base_url)
+        self.base_url, self.api_root, self.backend = _endpoint(base_url)
         self.source = hashlib.sha256(self.base_url.encode("utf-8")).hexdigest()
         self.cache_dir = Path(cache_dir) / ("jikan-v1-" + self.source)
         self._session = session if session is not None else requests.Session()
@@ -121,6 +159,8 @@ class JikanEpisodeClient:
         self._monotonic = monotonic
         self._sleep = sleep
         self._last_request = None
+        self._cooldown_until = 0.0
+        self._request_spacing = 1.5 if self.backend == "tenrai" else 0.5
         self._lock = threading.Lock()
         self._season_cache = {}
 
@@ -180,31 +220,42 @@ class JikanEpisodeClient:
         return self._request(f"anime/{mal_id}/episodes", {"page": page}, deadline)
 
     def _request(self, path, params, deadline):
+        now = self._monotonic()
+        if now < self._cooldown_until:
+            raise JikanUnavailable("MAL endpoint cooling down")
         if self._last_request is not None:
-            pause = 0.5 - (self._monotonic() - self._last_request)
+            pause = self._request_spacing - (now - self._last_request)
             if pause > 0:
+                if now + pause >= deadline:
+                    raise JikanUnavailable("MAL fetch deadline exceeded")
                 self._sleep(pause)
         remaining = deadline - self._monotonic()
         if remaining <= 0:
-            raise JikanError("Jikan fetch deadline exceeded")
+            raise JikanUnavailable("MAL fetch deadline exceeded")
         self._last_request = self._monotonic()
-        with self._session.get(f"{self.base_url}/v4/{path}",
+        with self._session.get(f"{self.api_root}/{path}",
                                params=params, headers={"Accept": "application/json"},
                                timeout=(min(5, remaining), min(10, remaining)),
                                allow_redirects=False, stream=True) as response:
-            if response.status_code != 200:
-                raise JikanError(f"Jikan HTTP {response.status_code}")
+            status = response.status_code
+            if status == 429:
+                delay = _retry_after(response.headers.get("Retry-After"), self._clock())
+                self._cooldown_until = self._monotonic() + delay
+                raise JikanUnavailable("MAL HTTP 429")
+            if status in (404, 408) or 500 <= status <= 599:
+                raise JikanUnavailable(f"MAL HTTP {status}")
+            if status != 200:
+                raise JikanError(f"MAL HTTP {status}")
             raw = bytearray()
             for chunk in response.iter_content(chunk_size=65536):
                 if self._monotonic() >= deadline:
-                    raise JikanError("Jikan fetch deadline exceeded")
+                    raise JikanUnavailable("MAL fetch deadline exceeded")
                 if len(raw) + len(chunk) > MAX_PAGE_BYTES:
                     raise JikanError("Jikan page size exceeded")
                 raw.extend(chunk)
         return _decode(bytes(raw))
 
-    def _fetch(self, mal_id):
-        deadline = self._monotonic() + 45
+    def _fetch(self, mal_id, deadline):
         rows = []
         last_page = None
         for page in range(1, MAX_PAGES + 1):
@@ -227,26 +278,28 @@ class JikanEpisodeClient:
                 return MalEpisodeList(mal_id, _ordered(rows), True)
         raise JikanError("Jikan page budget exceeded")
 
-    def get(self, mal_id):
+    def get(self, mal_id, *, deadline=None):
         _positive(mal_id, MAX_ID)
         with self._lock:
             cached = self._read(mal_id)
             if cached is not None:
                 return cached
             try:
-                evidence = self._fetch(mal_id)
+                budget = self._monotonic() + 45 if deadline is None else deadline
+                evidence = self._fetch(mal_id, budget)
                 stamp = self._clock()
                 self._write(evidence, stamp)
                 return EpisodeListResult(evidence, stamp, False)
             except JikanError:
                 raise
-            except (requests.RequestException, OSError, ValueError, TypeError,
-                    RecursionError, OverflowError) as exc:
+            except requests.RequestException as exc:
+                raise JikanUnavailable("MAL episode transport unavailable") from exc
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError) as exc:
                 # Do not log a URL, response body or transport credentials.
                 raise JikanError("Jikan episode metadata unavailable or invalid") from exc
 
 
-    def get_season(self, mal_id):
+    def get_season(self, mal_id, *, deadline=None):
         """Fetch compact entry metadata by ID only; bounded in-memory TTL cache."""
         _positive(mal_id, MAX_ID)
         with self._lock:
@@ -255,17 +308,64 @@ class JikanEpisodeClient:
             if cached is not None and 0 <= now - cached[0] < POSITIVE_TTL:
                 return cached[1]
             try:
-                payload = self._request(f"anime/{mal_id}/full", None, self._monotonic() + 15)
+                budget = self._monotonic() + 15 if deadline is None else deadline
+                payload = self._request(f"anime/{mal_id}/full", None, budget)
                 entry = _season_entry(payload, mal_id)
             except JikanError:
                 raise
-            except (requests.RequestException, OSError, ValueError, TypeError,
-                    RecursionError, OverflowError) as exc:
+            except requests.RequestException as exc:
+                raise JikanUnavailable("MAL season transport unavailable") from exc
+            except (OSError, ValueError, TypeError, RecursionError, OverflowError) as exc:
                 raise JikanError("Jikan season metadata unavailable or invalid") from exc
             if len(self._season_cache) >= 512:
                 self._season_cache.pop(next(iter(self._season_cache)))
             self._season_cache[mal_id] = (self._clock(), entry)
             return entry
+
+
+class MalFallbackClient:
+    """Fail over one whole read, never combine pages or cache evidence across sources."""
+
+    def __init__(self, primary, backup, *, monotonic=time.monotonic):
+        self.primary = primary
+        self.backup = backup
+        self._monotonic = monotonic
+
+    def _read(self, method, mal_id, primary_budget, total_budget):
+        start = self._monotonic()
+        try:
+            result = getattr(self.primary, method)(mal_id, deadline=start + primary_budget)
+            logger.debug("MAL metadata read via %s", self.primary.backend)
+            return result
+        except JikanUnavailable:
+            if self._monotonic() >= start + total_budget:
+                raise
+            logger.debug("MAL metadata unavailable via %s; trying %s",
+                         self.primary.backend, self.backup.backend)
+            return getattr(self.backup, method)(mal_id, deadline=start + total_budget)
+
+    def get(self, mal_id):
+        return self._read("get", mal_id, 30, 45)
+
+    def get_season(self, mal_id):
+        return self._read("get_season", mal_id, 8, 15)
+
+
+def configured_mal_client(endpoint, cache_dir, mode=None):
+    """Explicit host opt-in; retain legacy local selection and disabled behavior."""
+    if mode is None:
+        return JikanEpisodeClient(endpoint, cache_dir) if endpoint else None
+    if mode == "TENRAI_ONLY":
+        return JikanEpisodeClient(TENRAI_API_ROOT, cache_dir)
+    if mode not in ("AUTO", "LOCAL_FIRST", "LOCAL_JIKAN_ONLY") or not endpoint:
+        raise ValueError("Invalid MAL mode or missing Jikan endpoint")
+    local = JikanEpisodeClient(endpoint, cache_dir)
+    if local.backend != "jikan":
+        raise ValueError("Local Jikan endpoint required")
+    if mode == "LOCAL_JIKAN_ONLY":
+        return local
+    tenrai = JikanEpisodeClient(TENRAI_API_ROOT, cache_dir)
+    return MalFallbackClient(tenrai, local) if mode == "AUTO" else MalFallbackClient(local, tenrai)
 
 
 def _season_entry(payload, mal_id):

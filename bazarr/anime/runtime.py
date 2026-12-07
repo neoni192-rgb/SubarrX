@@ -1,7 +1,7 @@
 """Opt-in owner-scoped anime resolution shared by Provider Hub.
 
 No automatic metadata download or global network activity at startup.
-Operator supplies pinned local crosswalks. Jikan is optional.
+Operator supplies pinned local crosswalks. MAL metadata is optional.
 """
 from functools import lru_cache
 import logging
@@ -12,7 +12,7 @@ from types import SimpleNamespace
 
 from .anibridge import AniBridgeEpisodeIndex
 from .corroboration import compare_mal_episode
-from .jikan import JikanEpisodeClient, JikanError
+from .jikan import configured_mal_client, JikanError
 from .resolver import AnimeEpisodeIndex, MAX_DATASET_BYTES
 from .sonarr import resolve_owned_sonarr_context, strict_crosswalk_agrees, bridge_pair_absent
 from .anilist import AniListScheduleClient
@@ -129,12 +129,12 @@ def _read_dataset(path):
 
 
 @lru_cache(maxsize=1)
-def _load_runtime(directory, bridge_sha, animap_sha, endpoint, anilist_enabled=False):
+def _load_runtime(directory, bridge_sha, animap_sha, endpoint, anilist_enabled=False, mal_mode=None):
     root = Path(directory)
     bridge = AniBridgeEpisodeIndex.from_bytes(_read_dataset(root / "anibridge.json"), bridge_sha)
     animap = AnimeEpisodeIndex.from_bytes(_read_dataset(root / "animap.json"), animap_sha)
     from app.database import database
-    metadata = JikanEpisodeClient(endpoint, root / "cache") if endpoint else None
+    metadata = configured_mal_client(endpoint, root / "cache", mal_mode)
     anilist = AniListScheduleClient() if anilist_enabled else None
     return AnimeRuntime(bridge, animap, metadata, database, anilist=anilist)
 
@@ -150,6 +150,9 @@ def configured_runtime():
         return None
     try:
         args = (*values, os.environ.get("SUBARRX_ANIME_JIKAN_URL"))
+        mode = os.environ.get("SUBARRX_ANIME_MAL_MODE")
+        if mode is not None:
+            return _load_runtime(*args, os.environ.get("SUBARRX_ANIME_ANILIST_ENABLED") == "1", mode)
         if os.environ.get("SUBARRX_ANIME_ANILIST_ENABLED") == "1":
             return _load_runtime(*args, True)
         return _load_runtime(*args)

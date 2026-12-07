@@ -6,7 +6,8 @@ from unittest.mock import Mock
 import pytest
 import requests
 
-from anime.jikan import JikanEpisodeClient, JikanError, POSITIVE_TTL, EMPTY_TTL
+from anime.jikan import (JikanEpisodeClient, JikanError, JikanUnavailable, MalFallbackClient,
+                         configured_mal_client, POSITIVE_TTL, EMPTY_TTL)
 
 
 def ep(number, title="Episode title", aired="2026-10-05T00:00:00+00:00"):
@@ -18,9 +19,10 @@ def page(rows, last=1, more=False):
     return {"pagination": {"last_visible_page": last, "has_next_page": more}, "data": rows}
 
 
-def response(data=None, *, status=200, raw=None):
+def response(data=None, *, status=200, raw=None, headers=None):
     r = Mock()
     r.status_code = status
+    r.headers = headers or {}
     r.__enter__ = Mock(return_value=r)
     r.__exit__ = Mock(return_value=False)
     r.iter_content.return_value = [json.dumps(data).encode() if raw is None else raw]
@@ -583,3 +585,155 @@ def test_local_crosswalk_long_and_incomplete_seasons(
         assert runtime.revalidate(owner_key(video), ctx.hint, ctx.official) is None
     if series_type == "standard" and not expected:
         assert ctx is None
+
+
+@pytest.mark.parametrize("url,root,backend", [
+    ("https://api.jikan.moe", "https://api.tenrai.org/v1", "tenrai"),
+    ("https://api.jikan.moe/v4/", "https://api.tenrai.org/v1", "tenrai"),
+    ("https://api.tenrai.org", "https://api.tenrai.org/v1", "tenrai"),
+    ("https://api.tenrai.org/v1", "https://api.tenrai.org/v1", "tenrai"),
+    ("http://host.docker.internal:8080/v4", "http://host.docker.internal:8080/v4", "jikan"),
+    ("http://127.0.0.1:8080", "http://127.0.0.1:8080/v4", "jikan"),
+])
+def test_mal_api_roots(tmp_path, url, root, backend):
+    session = Mock()
+    session.get.return_value = season_response()
+    c = JikanEpisodeClient(url, tmp_path, session=session)
+    c.get_season(123)
+    assert c.backend == backend
+    assert session.get.call_args.args[0] == root + "/anime/123/full"
+
+
+@pytest.mark.parametrize("url", ["http://api.tenrai.org", "https://api.tenrai.org/v4",
+                                 "https://api.jikan.moe/v1", "https://api.tenrai.org:8080"])
+def test_invalid_public_roots(tmp_path, url):
+    with pytest.raises(ValueError):
+        JikanEpisodeClient(url, tmp_path)
+
+
+def test_configured_mal_modes(tmp_path):
+    local = "http://host.docker.internal:8080"
+    assert configured_mal_client(None, tmp_path) is None
+    assert configured_mal_client(local, tmp_path).backend == "jikan"
+    assert configured_mal_client("https://api.jikan.moe", tmp_path).backend == "tenrai"
+    assert configured_mal_client(local, tmp_path, "TENRAI_ONLY").backend == "tenrai"
+    assert configured_mal_client(local, tmp_path, "LOCAL_JIKAN_ONLY").backend == "jikan"
+    auto = configured_mal_client(local, tmp_path, "AUTO")
+    assert (auto.primary.backend, auto.backup.backend) == ("tenrai", "jikan")
+    assert auto.primary.cache_dir != auto.backup.cache_dir
+    first = configured_mal_client(local, tmp_path, "LOCAL_FIRST")
+    assert (first.primary.backend, first.backup.backend) == ("jikan", "tenrai")
+    for mode, endpoint in [("AUTO", None), ("LOCAL_FIRST", "https://api.jikan.moe"),
+                           ("LOCAL_JIKAN_ONLY", None), ("UNKNOWN", local), ("", local)]:
+        with pytest.raises(ValueError):
+            configured_mal_client(endpoint, tmp_path, mode)
+
+
+def dual_client(tmp_path, primary_responses, backup_responses, *, monotonic=lambda: 0):
+    first_session = Mock()
+    first_session.get.side_effect = primary_responses
+    second_session = Mock()
+    second_session.get.side_effect = backup_responses
+    kw = dict(clock=lambda: 1000000, monotonic=monotonic, sleep=lambda _: None)
+    first = JikanEpisodeClient("https://api.tenrai.org/v1", tmp_path, session=first_session, **kw)
+    second = JikanEpisodeClient("http://127.0.0.1:8080", tmp_path, session=second_session, **kw)
+    return MalFallbackClient(first, second, monotonic=monotonic), first_session, second_session
+
+
+@pytest.mark.parametrize("failure", [response(status=404), response(status=408),
+                                    response(status=429), response(status=503), requests.Timeout()])
+def test_mal_fallback_on_unavailable(tmp_path, failure):
+    c, first, second = dual_client(tmp_path, [failure], [season_response()])
+    assert c.get_season(123).mal_id == 123
+    assert first.get.call_count == second.get.call_count == 1
+
+
+@pytest.mark.parametrize("failure", [response(status=401), response(status=403), response(status=302),
+                                    season_response(mid=456), response({"data": None})])
+def test_invalid_mal_evidence_never_falls_back(tmp_path, failure):
+    c, _, second = dual_client(tmp_path, [failure], [])
+    with pytest.raises(JikanError):
+        c.get_season(123)
+    second.get.assert_not_called()
+
+
+def test_mal_fallback_restarts_entire_episode_list(tmp_path):
+    c, first, second = dual_client(tmp_path,
+        [response(page([ep(1, "primary")], 2, True)), response(status=503)],
+        [response(page([ep(1, "backup")], 2, True)), response(page([ep(2, "backup 2")], 2))])
+    result = c.get(123)
+    assert result.evidence.episodes[0].titles == ("backup",)
+    assert result.evidence.episodes[1].titles == ("backup 2",)
+    assert [call.kwargs["params"]["page"] for call in first.get.call_args_list] == [1, 2]
+    assert [call.kwargs["params"]["page"] for call in second.get.call_args_list] == [1, 2]
+    assert not c.primary._path(123).exists()
+    assert c.backup._path(123).exists()
+
+
+def test_mal_empty_or_invalid_pagination_does_not_fall_back(tmp_path):
+    c, _, second = dual_client(tmp_path, [response(page([]))], [])
+    assert c.get(123).evidence.episodes == ()
+    second.get.assert_not_called()
+    c, _, second = dual_client(tmp_path, [response(page([ep(1)], 2, False))], [])
+    with pytest.raises(JikanError):
+        c.get(456)
+    second.get.assert_not_called()
+
+
+def test_mal_retry_after_applies_across_ids(tmp_path):
+    now = [0]
+    c, first, second = dual_client(tmp_path,
+        [response(status=429, headers={"Retry-After": "30"}), season_response(789)],
+        [season_response(123), season_response(456)], monotonic=lambda: now[0])
+    assert c.get_season(123).mal_id == 123
+    now[0] = 29
+    assert c.get_season(456).mal_id == 456
+    assert first.get.call_count == 1
+    assert second.get.call_count == 2
+    now[0] = 30
+    assert c.get_season(789).mal_id == 789
+    assert first.get.call_count == 2
+
+
+def test_mal_fallback_shared_deadline():
+    first = Mock(backend="tenrai")
+    second = Mock(backend="jikan")
+    now = [0]
+
+    def unavailable(*args, **kwargs):
+        now[0] = 10
+        raise JikanUnavailable("timeout")
+
+    first.get_season.side_effect = unavailable
+    c = MalFallbackClient(first, second, monotonic=lambda: now[0])
+    c.get_season(123)
+    first.get_season.assert_called_once_with(123, deadline=8)
+    second.get_season.assert_called_once_with(123, deadline=15)
+    now[0] = 0
+    second.reset_mock()
+
+    def exhausted(*args, **kwargs):
+        now[0] = 16
+        raise JikanUnavailable("timeout")
+
+    first.get_season.side_effect = exhausted
+    with pytest.raises(JikanUnavailable):
+        c.get_season(123)
+    second.get_season.assert_not_called()
+
+
+def test_mal_runtime_explicit_mode_forwarded(monkeypatch):
+    from anime.runtime import configured_runtime
+
+    monkeypatch.setenv("SUBARRX_ANIME_RESOLVER_ENABLED", "1")
+    monkeypatch.setenv("SUBARRX_ANIME_RESOLVER_DIR", "/snapshots")
+    monkeypatch.setenv("SUBARRX_ANIBRIDGE_SHA256", "bridge")
+    monkeypatch.setenv("SUBARRX_ANIMAP_SHA256", "animap")
+    monkeypatch.setenv("SUBARRX_ANIME_JIKAN_URL", "http://host.docker.internal:8080/v4")
+    monkeypatch.setenv("SUBARRX_ANIME_MAL_MODE", "AUTO")
+    monkeypatch.delenv("SUBARRX_ANIME_ANILIST_ENABLED", raising=False)
+    loader = Mock()
+    monkeypatch.setattr("anime.runtime._load_runtime", loader)
+    assert configured_runtime() is loader.return_value
+    loader.assert_called_once_with("/snapshots", "bridge", "animap",
+                                   "http://host.docker.internal:8080/v4", False, "AUTO")

@@ -45,3 +45,41 @@ production credentials to GitHub.
 
 A successful isolated migration is not permission to deploy. No production
 cutover has been performed by this branding revision.
+
+
+## Optional MAL metadata routing
+
+Anime Resolver remains opt-in and does not fetch MAL data at startup.
+The optional host-side `SUBARRX_ANIME_MAL_MODE` selects the backend:
+
+| Mode | Endpoint order |
+| --- | --- |
+| `AUTO` | Tenrai, then configured Jikan |
+| `TENRAI_ONLY` | Tenrai only |
+| `LOCAL_FIRST` | Configured Jikan, then Tenrai |
+| `LOCAL_JIKAN_ONLY` | Configured Jikan only |
+
+`AUTO`, `LOCAL_FIRST` and `LOCAL_JIKAN_ONLY` require
+`SUBARRX_ANIME_JIKAN_URL`, for example
+`http://host.docker.internal:8080/v4` (when reachable from the host container).
+Do not use the former public Jikan address as the local endpoint.
+The Tenrai public API root is `https://api.tenrai.org/v1`.
+
+Without a mode, an existing local URL retains its single-endpoint behavior;
+the old public Jikan HTTPS URL is migrated to Tenrai. With neither setting,
+MAL reads remain disabled. Set `AUTO` explicitly when adopting the combined
+configuration. No API key is required for public Tenrai requests.
+
+Fallback restarts the entire episode list or season metadata read after a
+transport failure, 404, 408, 429 or 5xx. No cross-endpoint page mixing,
+redirects, stale-cache promotion or fallback on malformed evidence and
+identity mismatch. A complete empty episode list is valid evidence, not an
+availability error. Cache namespaces are endpoint-specific. 429 responses
+suppress further requests to that endpoint until Retry-After (or a default
+60-second cooldown for invalid or missing headers). Each Tenrai client spaces
+requests by at least 1.5 seconds; public quota is shared by IP across all
+applications and processes, not guaranteed by this per-client spacing.
+The fallback uses the original 45-second episode / 15-second season budget
+rather than adding an independent retry budget. Network/library timeout and
+lock scheduling can still affect wall-clock completion. No deployment or
+production environment mutation is part of this source change.
