@@ -319,12 +319,12 @@ def ansi2_local_release_evidence(video):
         if name and name not in names:
             names.append(name)
     observations = [_anime_filename_release(name) for name in names]
-    result = {}
-    for item in observations:
-        for key, value in item.items():
-            if all(key not in other or other[key] == value for other in observations):
-                result[key] = value
-    return result
+    return {
+        key: value
+        for item in observations
+        for key, value in item.items()
+        if all(key not in other or other[key] == value for other in observations)
+    }
 
 
 def anime_probe_result(payload):
