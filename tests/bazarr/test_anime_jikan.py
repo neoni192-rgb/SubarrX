@@ -737,3 +737,15 @@ def test_mal_runtime_explicit_mode_forwarded(monkeypatch):
     assert configured_runtime() is loader.return_value
     loader.assert_called_once_with("/snapshots", "bridge", "animap",
                                    "http://host.docker.internal:8080/v4", False, "AUTO")
+
+
+@pytest.mark.parametrize("numbers", [[2, 1], [1, 1]])
+def test_invalid_partial_episode_order_never_falls_back(tmp_path, numbers):
+    c, first, second = dual_client(tmp_path,
+        [response(page([ep(n) for n in numbers], 2, True)), response(status=503)],
+        [response(page([ep(1)]))])
+    with pytest.raises(JikanError):
+        c.get(123)
+    assert first.get.call_count == 1
+    second.get.assert_not_called()
+    assert not c.primary._path(123).exists()
