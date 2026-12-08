@@ -298,3 +298,15 @@ def test_match001_release_evidence_exact_scope(monkeypatch, provider, version, e
         assert subtitle.get_matches(video) == {"series", "season", "episode"}
         assert "forged" not in subtitle._ansi2_release_evidence
     assert subtitle.provider_payload == {"provider": provider}
+
+
+@pytest.mark.parametrize("suffix,expected", [
+    ("[a1b2c3d4]", "A1B2C3D4"),
+    ("[a1b2c3d4][A1B2C3D4]", "A1B2C3D4"),
+    ("[a1b2c3d4][12345678]", None),
+    ("[not-a-crc]", None),
+])
+def test_match001_declared_crc32(suffix, expected):
+    from provider_hub.protocol import _anime_filename_release
+    actual = _anime_filename_release(f"[Judas] Example Anime - 05 [1080p]{suffix}.mkv")
+    assert actual.get("declared_crc32") == expected
