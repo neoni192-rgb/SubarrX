@@ -274,6 +274,8 @@ class JikanEpisodeClient:
                     or (not items and (page != 1 or next_page))):
                 raise ValueError("Invalid Jikan page data")
             rows.extend(_episode(row) for row in items)
+            # Reject malformed ordering before another request can trigger fallback.
+            _ordered(rows)
             if not next_page:
                 return MalEpisodeList(mal_id, _ordered(rows), True)
         raise JikanError("Jikan page budget exceeded")
