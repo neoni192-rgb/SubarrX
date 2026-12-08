@@ -478,6 +478,12 @@ def test_download_candidate_rejection_crosses_worker_boundary(
 @pytest.mark.parametrize("operation", ["search", "download", "download_anime_verified"])
 @pytest.mark.parametrize("provider,version,error_name,code,expected_busy", [
     ("ansi2", "0.1.20", "PacingBusy", "provider", True),
+    ("ansi2", "0.1.21", "PacingBusy", "provider", True),
+    ("ansi2", "0.1.21", "PacingUnavailable", "provider", False),
+    ("ansi2", "0.1.21", "SourceUnavailable", "provider", False),
+    ("ansi2", "0.1.21", "PacingBusy", "transport", False),
+    ("other", "0.1.21", "PacingBusy", "provider", False),
+    ("ansi2", "0.1.22", "PacingBusy", "provider", False),
     ("ansi2", "0.1.20", "PacingUnavailable", "provider", False),
     ("ansi2", "0.1.20", "SourceUnavailable", "provider", False),
     ("ansi2", "0.1.19", "PacingBusy", "provider", False),

@@ -634,3 +634,23 @@ Retry-After, third worker sends zero HTTP. Host focused tests 132 PASS
 Targeted B-03 base alignment: candidate reviewed against current main
 9ef85784b03b770a0a2fc7336112319ad6cca18b; main-only delta is RC2 docs.
 No writes to main/develop; no production deployment or real ANSI2 traffic.
+
+
+### MATCH-001 stage 2: release evidence (candidate only)
+
+ANSI2 0.1.21 is an explicit addition to the existing resolver, shared pacing
+and PacingBusy compatibility lists. 0.1.20 remains supported; superseded
+0.1.18/0.1.19 and unknown versions remain excluded. Both supported pacing
+versions use the same host-owned private state directory.
+
+Only the exact ANSI2 0.1.21 episode candidate receives host-owned
+local/source release evidence. Reuse Guessit for filename fields, with a
+bounded correction for explicit AV1 technical brackets and the observed
+misidentified leading group. Conflicting filename observations are omitted.
+This does not overwrite existing refined video properties, change matches
+or point weights, or establish timing alignment. Source declarations and
+subtitle page revision stay separate from the local video release version.
+The new fields are optional, not part of download authorization, and not
+yet wired into the UI. No new HTTP calls, identity permissions or media writes.
+Provider PR #13 and this host candidate require exact review and integrated
+validation before installation.

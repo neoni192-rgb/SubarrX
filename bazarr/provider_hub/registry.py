@@ -19,7 +19,10 @@ from .migration import (
     can_shadow_built_in_provider,
     validation_built_in_provider_ids,
 )
-from .protocol import candidate_from_worker, language_to_payload, video_to_payload, worker_download_to_content
+from .protocol import (
+    ansi2_local_release_evidence, ansi2_source_release_evidence, candidate_from_worker,
+    language_to_payload, video_to_payload, worker_download_to_content,
+)
 from .state import active_installations, provider_hub_dir
 from . import runtime_status
 from .worker import ProviderWorkerClient, RequestNotAdmitted, WorkerBusy, WorkerError, worker_command
@@ -30,6 +33,8 @@ _REGISTERED_PROVIDER_HUB_IDS: set[str] = set()
 _MAX_WORKER_REQUEST_TIMEOUT = 86400.0
 _HOST_TIMEOUT_MARGIN_SECONDS = 30.0
 _DEFAULT_GLOBAL_WORKER_TIMEOUT = 120.0
+_ANSI2_SHARED_PACING_VERSIONS = ("0.1.20", "0.1.21")
+_ANSI2_ANIME_RUNTIME_VERSIONS = ("0.1.16", "0.1.17") + _ANSI2_SHARED_PACING_VERSIONS
 
 
 def _coerce_timeout(value):
@@ -75,7 +80,7 @@ def _global_worker_timeout():
 
 
 def _ansi2_shared_state_dir():
-    """One host-owned, persistent state scope for every ANSI2 0.1.20 worker.
+    """One host-owned, persistent state scope for every supported ANSI2 pacing worker.
 
     Never place mutable request state in an immutable provider bundle. Do not
     fall back to per-worker state if this scope cannot be provisioned.
@@ -144,7 +149,7 @@ class HubProxyProvider(Provider):
             # Other worker failures (including state corruption and transport)
             # retain the existing failure/backoff semantics.
             if (self.provider_name == "ansi2"
-                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.20"
+                    and getattr(getattr(self, "manifest", None), "version", None) in _ANSI2_SHARED_PACING_VERSIONS
                     and op in ("search", "download", "download_anime_verified")
                     and error.code == "provider"
                     and error.remote_class_name == "PacingBusy"):
@@ -158,7 +163,7 @@ class HubProxyProvider(Provider):
 
     def _supports_anime_runtime(self):
         return (self.provider_name == "ansi2"
-                and getattr(getattr(self, "manifest", None), "version", None) in ("0.1.16", "0.1.17", "0.1.20"))
+                and getattr(getattr(self, "manifest", None), "version", None) in _ANSI2_ANIME_RUNTIME_VERSIONS)
 
     def _worker(self):
         if self.worker_client:
@@ -173,7 +178,7 @@ class HubProxyProvider(Provider):
                 "BAZARR_PROVIDER_HUB_MANIFEST": manifest_json,
             }
             if (self.provider_name == "ansi2"
-                    and getattr(getattr(self, "manifest", None), "version", None) == "0.1.20"):
+                    and getattr(getattr(self, "manifest", None), "version", None) in _ANSI2_SHARED_PACING_VERSIONS):
                 env["SUBARRX_ANSI2_STATE_DIR"] = _ansi2_shared_state_dir()
             if self._supports_anime_runtime() and os.environ.get("SUBARRX_ANIME_RESOLVER_ENABLED") == "1":
                 env["BAZARR_PROVIDER_HUB_ANIME_RUNTIME"] = "1"
@@ -272,6 +277,12 @@ class HubProxyProvider(Provider):
             status_configuration_generation,
         )
         subtitles = []
+        collect_release_evidence = (
+            self.provider_name == "ansi2"
+            and getattr(getattr(self, "manifest", None), "version", None) == "0.1.21"
+            and isinstance(video, Episode)
+        )
+        local_release = ansi2_local_release_evidence(video) if collect_release_evidence else None
         for item in result.payload.get("candidates", []):
             subtitle = candidate_from_worker(self.provider_name, item)
             if self.provider_name == "ansi2" and subtitle.provider_payload.get("schema") == 3:
@@ -294,6 +305,13 @@ class HubProxyProvider(Provider):
                 "episode": request["video"]["episode"],
                 "absolute_episode": request["video"]["absolute_episode"],
             }
+            if collect_release_evidence:
+                # Separate source declarations from host filename observations.
+                # Neither changes scoring or the authoritative download binding.
+                subtitle._ansi2_release_evidence = {
+                    "local": dict(local_release),
+                    "source": ansi2_source_release_evidence(item),
+                }
             subtitles.append(subtitle)
         return subtitles
 

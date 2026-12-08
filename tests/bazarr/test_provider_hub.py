@@ -8608,7 +8608,7 @@ def test_anime_download_pilot_disabled_by_default(monkeypatch):
 
 
 
-@pytest.mark.parametrize("version", ["0.1.16", "0.1.17", "0.1.20"])
+@pytest.mark.parametrize("version", ["0.1.16", "0.1.17", "0.1.20", "0.1.21"])
 def test_ansi2_runtime_normal_search_download_and_stale_refusal(monkeypatch, version):
     from datetime import date
     from types import SimpleNamespace
@@ -8682,6 +8682,9 @@ def test_anime_verified_worker_disabled_by_default(monkeypatch):
 
 @pytest.mark.parametrize("provider,version,shared", [
     ("ansi2", "0.1.20", True),
+    ("ansi2", "0.1.21", True),
+    ("ansi2", "0.1.22", False),
+    ("other", "0.1.21", False),
     ("ansi2", "0.1.17", False),
     ("ansi2", "0.1.18", False),
     ("ansi2", "0.1.19", False),
@@ -8716,14 +8719,15 @@ def test_ansi2_shared_request_state_scoped_to_exact_provider_version(monkeypatch
         assert not (tmp_path / "ansi2-runtime").exists()
 
 
-def test_ansi2_shared_request_state_unavailable_fails_closed(monkeypatch, tmp_path):
+@pytest.mark.parametrize("version", ["0.1.20", "0.1.21"])
+def test_ansi2_shared_request_state_unavailable_fails_closed(monkeypatch, tmp_path, version):
     from types import SimpleNamespace
     from unittest.mock import Mock
     from provider_hub import registry
 
     class Proxy(registry.HubProxyProvider):
         provider_name = "ansi2"
-        manifest = SimpleNamespace(version="0.1.20")
+        manifest = SimpleNamespace(version=version)
         manifest_json = "{}"
         bundle_path = tmp_path / "bundle"
 
