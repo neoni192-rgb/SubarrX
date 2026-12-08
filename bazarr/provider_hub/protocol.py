@@ -203,6 +203,130 @@ def video_to_payload(video, *, anime_search_hint=None) -> dict[str, Any]:
             payload["anime_search_hint"] = hint
     return payload
 
+
+def _release_filename(value):
+    """Bounded basename, not a path or a URL."""
+    if (not isinstance(value, str) or not 1 <= len(value) <= 240
+            or any(ord(c) < 32 or ord(c) == 127 for c in value)
+            or any(c in value for c in "/\\:")):
+        return None
+    return value
+
+
+def ansi2_source_release_evidence(candidate):
+    """Validate optional display facts from the exact ANSI2 candidate contract."""
+    display = candidate.get("display")
+    if not isinstance(display, dict):
+        return {}
+    result = {}
+    token = display.get("ansi2_declared_sync_token")
+    if isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", token):
+        result["declared_sync_group"] = token
+    version = display.get("page_version")
+    if isinstance(version, str) and re.fullmatch(r"[1-9][0-9]{0,5}", version):
+        result["subtitle_page_version"] = version
+    metadata = display.get("ansi2_file_metadata")
+    if not isinstance(metadata, dict):
+        return result
+    name = _release_filename(metadata.get("original_filename"))
+    fmt = metadata.get("subtitle_format")
+    if (not name or not isinstance(fmt, str) or fmt not in
+            ("ass", "ssa", "srt", "vtt", "sub", "txt", "smi", "mpl")
+            or name.rsplit(".", 1)[-1].lower() != fmt):
+        return result
+    result.update(original_filename=name, subtitle_format=fmt)
+    size = metadata.get("size_label")
+    if isinstance(size, str) and re.fullmatch(r"[0-9]{1,9}(?:[.,][0-9]{1,3})?\s*(?:B|KB|MB)", size):
+        result["subtitle_size_label"] = size
+    encoding = metadata.get("text_encoding")
+    if isinstance(encoding, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,40}", encoding):
+        result["subtitle_text_encoding"] = encoding
+    return result
+
+
+def _anime_filename_release(name):
+    """Reuse Guessit, correcting the observed bracketed AV1/group ambiguity.
+
+    These are filename observations, never proof of timing or episode identity.
+    """
+    from guessit import guessit
+
+    name = _release_filename(name)
+    if not name:
+        return {}
+    try:
+        guess = guessit(name, {"type": "episode"})
+    except Exception:
+        logger.debug("ANSI2 release evidence could not be parsed")
+        return {}
+    episode = guess.get("episode")
+    if type(episode) is not int or episode < 1:
+        return {}
+    result = {}
+    for key in ("release_group", "video_codec", "audio_codec", "source", "streaming_service"):
+        value = guess.get(key)
+        if isinstance(value, str) and 1 <= len(value) <= 80:
+            result[key] = value
+    resolution = guess.get("screen_size")
+    if isinstance(resolution, str) and re.fullmatch(r"[0-9]{3,4}[pi]", resolution):
+        result["resolution"] = resolution
+    depth = guess.get("color_depth")
+    if isinstance(depth, str) and depth in ("8-bit", "10-bit", "12-bit"):
+        result["color_depth"] = depth
+    version = guess.get("version")
+    if (type(version) is int and 1 <= version <= 99
+            and re.search(r"(?<![0-9])0*" + str(episode) + r"v" + str(version) + r"(?=\W|$)", name, re.I)):
+        result["video_release_version"] = version
+
+    # Only explicit technical brackets after an episode marker. Do not infer
+    # AV1 from a title, from the group itself or from a subtitle file version.
+    leading = re.match(r"^\[([A-Za-z0-9][A-Za-z0-9 _-]{0,39})\]\s+", name)
+    # Technical blocks must follow the episode marker and contain only
+    # known technical tokens. No arbitrary free-text interpretation.
+    marker = re.search(r"(?<![0-9])0*" + str(episode) + r"(?:v[0-9]{1,2})?(?=\W|$)", name[leading.end():] if leading else name, re.I)
+    tail = (name[leading.end():] if leading else name)[marker.end():] if marker else ""
+    tech = re.compile(r"(?:AV1|AVC|HEVC|H[. -]?26[45]|x26[45]|BD|BluRay|WEB(?:-DL)?|WEBRip|[0-9]{3,4}[pi]|(?:8|10|12)[ -]?bit|AAC|FLAC|Opus|HDR|SDR)(?:[ _-]+|$)", re.I)
+    av1 = any(
+        re.search(r"(?<![A-Za-z0-9])AV1(?![A-Za-z0-9])", block, re.I)
+        and not tech.sub("", block.strip())
+        for block in re.findall(r"\[([^\[\]]{1,100})\]", tail)
+    )
+    if av1:
+        # Conflicting explicit codec evidence stays unknown.
+        if result.get("video_codec") not in (None, "AV1"):
+            result.pop("video_codec", None)
+        else:
+            result["video_codec"] = "AV1"
+        if result.get("release_group", "").casefold() == "av1":
+            result.pop("release_group", None)
+            if leading and not re.fullmatch(r"(?:AV1|AVC|HEVC|[0-9]{3,4}[pi]|[0-9A-Fa-f]{8})", leading.group(1), re.I):
+                result["release_group"] = leading.group(1)
+    return result
+
+
+def ansi2_local_release_evidence(video):
+    """Keep filename evidence separate from existing refined video metadata.
+
+    The actual path basename and original release name may disagree.
+    Expose only agreeing or singly observed fields; omit conflicts.
+    No video attributes are changed.
+    """
+    names = []
+    for value in (getattr(video, "name", None), getattr(video, "original_name", None)):
+        if not isinstance(value, str):
+            continue
+        name = _release_filename(value.replace(chr(92), "/").rsplit("/", 1)[-1])
+        if name and name not in names:
+            names.append(name)
+    observations = [_anime_filename_release(name) for name in names]
+    result = {}
+    for item in observations:
+        for key, value in item.items():
+            if all(key not in other or other[key] == value for other in observations):
+                result[key] = value
+    return result
+
+
 def anime_probe_result(payload):
     """Validate a read-only catalogue observation, never a subtitle candidate."""
     if not isinstance(payload, dict) or set(payload) != {"status", "anime_id", "detail_count"}:

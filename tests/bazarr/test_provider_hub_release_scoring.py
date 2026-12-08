@@ -215,3 +215,86 @@ def test_ansi2_group_only_does_not_change_other_hub_providers():
         "matches": ["series", "season", "episode"], "release_info": VIDEO_RELEASE,
     })
     assert {"source", "resolution", "release_group"} <= subtitle.get_matches(video)
+
+@pytest.mark.parametrize("name,expected", [
+    ("[Judas] Example Anime - 05v2 [1080p][HEVC x265 10bit][AAC].mkv",
+     {"release_group": "Judas", "video_release_version": 2, "video_codec": "H.265",
+      "color_depth": "10-bit", "resolution": "1080p", "audio_codec": "AAC"}),
+    ("[Anime Time] Example Anime - 05v3 [BD 1080p AV1 10bit FLAC].mkv",
+     {"release_group": "Anime Time", "video_release_version": 3, "video_codec": "AV1",
+      "color_depth": "10-bit", "resolution": "1080p", "source": "Blu-ray"}),
+    ("Example.Anime.S01E05.1080p.CR.WEB-DL.AAC2.0.H.264-GROUP.mkv",
+     {"release_group": "GROUP", "source": "Web", "video_codec": "H.264",
+      "streaming_service": "Crunchy Roll"}),
+])
+def test_match001_filename_evidence(name, expected):
+    from provider_hub.protocol import _anime_filename_release
+    actual = _anime_filename_release(name)
+    assert all(actual.get(k) == v for k, v in expected.items()), actual
+
+
+def test_match001_unknown_and_conflicting_filename_evidence():
+    from types import SimpleNamespace
+    from provider_hub.protocol import _anime_filename_release, ansi2_local_release_evidence
+    assert _anime_filename_release("[Judas]") == {}
+    assert _anime_filename_release("AV1 Story - 05.mkv").get("video_codec") != "AV1"
+    a = "[Judas] Example Anime - 05v2 [1080p][HEVC].mkv"
+    b = "[SubsPlease] Example Anime - 05v3 [1080p][AVC].mkv"
+    video = SimpleNamespace(name="/media/" + a, original_name=b, release_group="Keep")
+    actual = ansi2_local_release_evidence(video)
+    assert actual["resolution"] == "1080p"
+    assert not {"video_release_version", "release_group", "video_codec"} & actual.keys()
+    assert video.release_group == "Keep"
+
+
+def test_match001_source_evidence_keeps_subtitle_revision_separate():
+    from provider_hub.protocol import ansi2_source_release_evidence
+    data = {"display": {"ansi2_declared_sync_token": "ASW", "page_version": "2",
+                        "ansi2_file_metadata": {"original_filename": "Show - 05v3.ass",
+                        "subtitle_format": "ass", "size_label": "240 KB",
+                        "text_encoding": "utf-8-bom", "video_release_version": 3}}}
+    assert ansi2_source_release_evidence(data) == {
+        "declared_sync_group": "ASW", "subtitle_page_version": "2",
+        "original_filename": "Show - 05v3.ass", "subtitle_format": "ass",
+        "subtitle_size_label": "240 KB", "subtitle_text_encoding": "utf-8-bom",
+    }
+    data["display"]["ansi2_file_metadata"]["original_filename"] = "../Show.ass"
+    assert ansi2_source_release_evidence(data) == {
+        "declared_sync_group": "ASW", "subtitle_page_version": "2"}
+
+
+@pytest.mark.parametrize("provider,version,expected", [
+    ("ansi2", "0.1.21", True),
+    ("ansi2", "0.1.20", False),
+    ("ansi2", "0.1.22", False),
+    ("other", "0.1.21", False),
+])
+def test_match001_release_evidence_exact_scope(monkeypatch, provider, version, expected):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from provider_hub.registry import HubProxyProvider
+    from anime import runtime
+    monkeypatch.setattr(runtime, "configured_runtime", lambda: None)
+    worker = Mock()
+    worker.request.return_value = SimpleNamespace(payload={"candidates": [{
+        "provider": provider, "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": provider}, "matches": ["series", "season", "episode"],
+        "release_info": "", "display": {
+            "_ansi2_release_evidence": {"forged": True}, "ansi2_declared_sync_token": "ASW",
+            "ansi2_file_metadata": {"original_filename": "Show.ass", "subtitle_format": "ass"},
+        },
+    }]}, events=[])
+    proxy = HubProxyProvider(worker_client=worker)
+    proxy.provider_name = provider
+    proxy.manifest = SimpleNamespace(version=version)
+    from subliminal_patch.core import Episode
+    video = Episode("[ASW] Example Anime - 05v2 [1080p][HEVC].mkv", "Example Anime", 1, 5)
+    video.original_name = video.name
+    subtitle = proxy.list_subtitles(video, {Language("pol")})[0]
+    assert hasattr(subtitle, "_ansi2_release_evidence") is expected
+    if expected:
+        assert subtitle._ansi2_release_evidence["local"]["video_release_version"] == 2
+        assert subtitle._ansi2_release_evidence["source"]["declared_sync_group"] == "ASW"
+        assert subtitle.get_matches(video) == {"series", "season", "episode"}
+        assert "forged" not in subtitle._ansi2_release_evidence
+    assert subtitle.provider_payload == {"provider": provider}
