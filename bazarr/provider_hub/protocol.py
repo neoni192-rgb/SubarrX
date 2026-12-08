@@ -301,6 +301,10 @@ def _anime_filename_release(name):
             result.pop("release_group", None)
             if leading and not re.fullmatch(r"(?:AV1|AVC|HEVC|[0-9]{3,4}[pi]|[0-9A-Fa-f]{8})", leading.group(1), re.I):
                 result["release_group"] = leading.group(1)
+    # A bracketed CRC32 is a filename declaration, not a computed checksum.
+    crc_tokens = {token.upper() for token in re.findall(r"\[([0-9A-Fa-f]{8})\]", tail)}
+    if len(crc_tokens) == 1:
+        result["declared_crc32"] = next(iter(crc_tokens))
     return result
 
 
