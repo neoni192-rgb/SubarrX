@@ -61,6 +61,51 @@ HI_REGEX_WITH_PARENTHESIS = re.compile(r'[*¶♫♪].{3,}[*¶♫♪]|[\[\(\{].{3
 HI_REGEX_PARENTHESIS_EXCLUDED_LANGUAGES = ['ara']
 
 
+def _rank_ansi2_release_ties(scored, video):
+    """Reorder only contiguous, equally scored ANSI2 episode candidates.
+
+    The host's optional MATCH-001 evidence is advisory. Never add points,
+    cross provider/language boundaries, or infer timing from a subtitle name.
+    """
+    if not isinstance(video, Episode) or not any(
+            getattr(row[0], "provider_name", None) == "ansi2" for row in scored):
+        return scored
+    from provider_hub.protocol import HubWorkerSubtitle
+
+    def eligible(row):
+        subtitle = row[0]
+        return (isinstance(subtitle, HubWorkerSubtitle)
+                and subtitle.provider_name == "ansi2"
+                and isinstance(getattr(subtitle, "_ansi2_release_evidence", None), dict)
+                and {"season", "episode"} <= row[4]
+                and bool({"series", "imdb_id"} & row[4]))
+
+    def group_key(row):
+        return (eligible(row), row[1], row[2], row[0].language)
+
+    def preference(row):
+        evidence = row[0]._ansi2_release_evidence
+        local = evidence.get("local")
+        source = evidence.get("source")
+        if not isinstance(local, dict) or not isinstance(source, dict):
+            return 0
+        observed = local.get("release_group")
+        declared = source.get("declared_sync_group")
+        refined = getattr(video, "release_group", None)
+        if not isinstance(observed, str) or not isinstance(declared, str):
+            return 0
+        if not observed.strip() or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", declared):
+            return 0
+        if isinstance(refined, str) and refined.strip() and refined.strip().casefold() != observed.strip().casefold():
+            return 0
+        return 1 if observed.strip().casefold() == declared.casefold() else -1
+
+    ranked = []
+    for key, rows in itertools.groupby(scored, key=group_key):
+        ranked.extend(sorted(rows, key=preference, reverse=True) if key[0] else rows)
+    return ranked
+
+
 @dataclass(frozen=True)
 class ProviderSearchResult:
     """Opt-in search outcome. No exception messages or provider credentials."""
@@ -1306,7 +1351,8 @@ class SZProviderPool(ProviderPool):
             unsorted_subtitles.append(
                 (s, score, score_without_hash, matches, orig_matches))
 
-        return sorted(unsorted_subtitles, key=operator.itemgetter(1, 2), reverse=True)
+        scored = sorted(unsorted_subtitles, key=operator.itemgetter(1, 2), reverse=True)
+        return _rank_ansi2_release_ties(scored, video)
 
     def download_best_subtitles(self, subtitles, video, languages, min_score=0, hearing_impaired=False, only_one=False,
                                 use_original_format=False, fallback_allowed=False, candidate_sink=None):
