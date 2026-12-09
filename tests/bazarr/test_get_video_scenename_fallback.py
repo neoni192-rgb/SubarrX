@@ -60,6 +60,7 @@ def test_unparsable_scene_name_falls_back_to_on_disk_video():
                              providers=["dummy"], media_type="series")
 
     assert result is on_disk, "get_video should return the on-disk Video, not None"
+    assert not hasattr(result, "_ansi2_scene_release_group")
 
 
 def test_url_encoded_scene_name_is_decoded_and_refines_video():
@@ -87,6 +88,7 @@ def test_url_encoded_scene_name_is_decoded_and_refines_video():
     # release_group was empty on the on-disk parse and should be filled from the
     # decoded scene name.
     assert result.release_group == "ELiTE"
+    assert result._ansi2_scene_release_group == "ELiTE"
     assert decoded_names, "scene name should have been retried URL-decoded"
     assert all("%" not in n for n in decoded_names)
 
@@ -103,3 +105,34 @@ def test_real_guessit_recovers_url_encoded_scene_name():
     assert video.series == "Rick and Morty"
     assert video.episodes == [2]
     assert video.release_group == "ELiTE"
+
+
+def test_match003_real_renamed_anime_scene_group_is_preserved():
+    import subtitles.utils as u
+    from provider_hub.protocol import ansi2_local_release_evidence, candidate_from_worker
+
+    name = "Example Anime - S01E05 - Title.mkv"
+    original_parse = u.parse_video
+
+    def parse_without_file(path, hints=None, skip_hashing=False, dry_run=False, providers=None):
+        return original_parse(path, hints=hints, dry_run=True)
+
+    with patch.object(u, "parse_video", side_effect=parse_without_file), \
+            patch.object(u, "registered_refiners", {}):
+        video = u.get_video(name, "Example Anime", "[ASW] Example Anime - 05 [1080p HEVC]",
+                            providers=["ansi2"], media_type="series")
+
+    assert video is not None
+    assert video.release_group == "ASW"
+    assert video.original_name == name
+    local = ansi2_local_release_evidence(video)
+    assert local["release_group"] == "ASW"
+    subtitle = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": ["series", "season", "episode"], "release_info": "",
+    })
+    subtitle._ansi2_release_evidence = {
+        "source": {"declared_sync_group": "ASW"}, "local": local,
+    }
+    assert subtitle.get_matches(video) == {"series", "season", "episode", "release_group"}
