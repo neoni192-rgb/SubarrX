@@ -402,3 +402,25 @@ def test_match002_proxy_evidence_scope(monkeypatch, provider, version, group, co
     assert ("release_group" in sub.get_matches(video)) is expected
     assert sub.provider_payload == {"provider": provider, "file_id": "123"}
     assert video.release_group == group
+
+
+@pytest.mark.parametrize("name,original,scene_group,expected", [
+    ("Example Anime - S01E05 - Title.mkv", "", "ASW", "ASW"),
+    ("[ASW] Example Anime - 05 [1080p].mkv", "", "ASW", "ASW"),
+    ("[EMBER] Example Anime - 05 [1080p].mkv", "", "ASW", None),
+    ("[ASW] Example Anime - 05 [1080p].mkv",
+     "[EMBER] Example Anime - 05 [1080p].mkv", "ASW", None),
+    ("Example Anime - S01E05 - Title.mkv", "", None, None),
+    ("Example Anime - S01E05 - Title.mkv", "", "ASW EMBER", None),
+    ("Example Anime - S01E05 - Title.mkv", "", "ASW\\nEMBER", None),
+])
+def test_match003_scene_evidence_respects_filename_conflicts(name, original, scene_group, expected):
+    from types import SimpleNamespace
+    from provider_hub.protocol import ansi2_local_release_evidence
+
+    video = SimpleNamespace(name=name, original_name=original,
+                            _ansi2_scene_release_group=scene_group, release_group="Keep")
+    result = ansi2_local_release_evidence(video)
+    assert result.get("release_group") == expected
+    assert video.release_group == "Keep"
+    assert video.original_name == original
