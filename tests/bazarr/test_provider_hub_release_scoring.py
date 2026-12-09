@@ -310,3 +310,95 @@ def test_match001_declared_crc32(suffix, expected):
     from provider_hub.protocol import _anime_filename_release
     actual = _anime_filename_release(f"[Judas] Example Anime - 05 [1080p]{suffix}.mkv")
     assert actual.get("declared_crc32") == expected
+
+
+@pytest.mark.parametrize("token,group,observed,legacy,expected", [
+    ("ASW", "asw", "ASW", "", True),
+    ("EMBER", "EMBER", "Ember", "", True),
+    ("AnimeTime", "AnimeTime", "AnimeTime", None, True),
+    ("New-Group_7", "new-group_7", "New-Group_7", "", True),
+    ("ASW", "ASW", "EMBER", "", False),
+    ("ASW", "ASW", None, "", False),
+    ("ASW", None, "ASW", "", False),
+    ("ASW", "ASW-extra", "ASW", "", False),
+    ("AnimeTime", "Anime-Time", "Anime-Time", "", False),
+    ("ASW", "ASW", "ASW", "Judas", False),
+    ("ASW", "Judas", "Judas", "Judas", True),
+    ("AV1", "AV1", "AV1", "", False),
+    ("HEVC", "HEVC", "HEVC", "", False),
+    ("x265", "x265", "x265", "", False),
+    ("1080p", "1080p", "1080p", "", False),
+    ("4K", "4K", "4K", "", False),
+    ("10-bit", "10-bit", "10-bit", "", False),
+    ("WEB-DL", "WEB-DL", "WEB-DL", "", False),
+    ("AAC", "AAC", "AAC", "", False),
+    ("A1B2C3D4", "A1B2C3D4", "A1B2C3D4", "", False),
+    ("12345", "12345", "12345", "", False),
+    ("v2", "v2", "v2", "", False),
+    ("ASW EMBER", "ASW EMBER", "ASW EMBER", "", False),
+    ("ASW", "ASW", "ASW", "malformed release", False),
+])
+def test_match002_native_group_scoring(token, group, observed, legacy, expected):
+    from provider_hub.protocol import candidate_from_worker
+    from subliminal_patch.score import ComputeScore
+
+    video = _video()
+    video.original_series = True
+    video.release_group = group
+    video.streaming_service = None
+    base = {"series", "season", "episode"}
+    subtitle = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": sorted(base), "release_info": legacy,
+        "display": {"_ansi2_release_evidence": {"forged": True}},
+    })
+    assert not hasattr(subtitle, "_ansi2_release_evidence")
+    subtitle._ansi2_release_evidence = {
+        "source": {"declared_sync_group": token},
+        "local": {"release_group": observed},
+    }
+    wanted = base | ({"release_group"} if expected else set())
+    scorer = ComputeScore()
+    scorer.modifier = None
+    scorer.ai_translated_penalty = None
+    assert subtitle.get_matches(video) == wanted
+    assert scorer(subtitle.get_matches(video), subtitle, video)[0] == (240 if expected else 220)
+    assert subtitle.get_matches(video) == wanted
+
+
+@pytest.mark.parametrize("provider,version,group,conflict,expected", [
+    ("ansi2", "0.1.21", "ASW", False, True),
+    ("ansi2", "0.1.21", "EMBER", False, True),
+    ("ansi2", "0.1.21", "AnimeTime", False, True),
+    ("ansi2", "0.1.21", "ASW", True, False),
+    ("ansi2", "0.1.20", "ASW", False, False),
+    ("ansi2", "0.1.22", "ASW", False, False),
+    ("other", "0.1.21", "ASW", False, False),
+])
+def test_match002_proxy_evidence_scope(monkeypatch, provider, version, group, conflict, expected):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from anime import runtime
+    from provider_hub.registry import HubProxyProvider
+    from subliminal_patch.core import Episode
+
+    monkeypatch.setattr(runtime, "configured_runtime", lambda: None)
+    worker = Mock()
+    worker.request.return_value = SimpleNamespace(payload={"candidates": [{
+        "provider": provider, "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": provider, "file_id": "123"},
+        "matches": ["series", "season", "episode"], "release_info": "",
+        "display": {"ansi2_declared_sync_token": group,
+                    "_ansi2_release_evidence": {"forged": True}},
+    }]}, events=[])
+    proxy = HubProxyProvider(worker_client=worker)
+    proxy.provider_name = provider
+    proxy.manifest = SimpleNamespace(version=version)
+    video = Episode(f"[{group}] Example Anime - 05 [1080p][HEVC].mkv", "Example Anime", 1, 5)
+    video.original_name = "[Other] Example Anime - 05 [1080p][HEVC].mkv" if conflict else video.name
+    video.release_group = group
+    sub = proxy.list_subtitles(video, {Language("pol")})[0]
+    assert ("release_group" in sub.get_matches(video)) is expected
+    assert sub.provider_payload == {"provider": provider, "file_id": "123"}
+    assert video.release_group == group

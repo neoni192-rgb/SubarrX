@@ -31,6 +31,41 @@ class WorkerProtocolError(ValueError):
     """Raised when a provider worker response violates the V1 ABI."""
 
 
+def _ansi2_extended_group_match(evidence, video_group):
+    """Use only the host-owned, version-scoped release evidence.
+
+    A source sync token is a declaration, not proof of subtitle timing.
+    Require a nonconflicting filename observation as well as native video
+    group metadata. Technical tokens never become new group matches.
+    """
+    if not isinstance(evidence, dict) or not isinstance(video_group, str):
+        return False
+    source = evidence.get("source")
+    local = evidence.get("local")
+    if not isinstance(source, dict) or not isinstance(local, dict):
+        return False
+    token = source.get("declared_sync_group")
+    observed = local.get("release_group")
+    if (not isinstance(token, str) or not isinstance(observed, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", token)
+            or token.casefold() != video_group.strip().casefold()
+            or token.casefold() != observed.casefold()):
+        return False
+    if not re.search(r"[A-Za-z]", token) or re.fullmatch(r"[0-9A-Fa-f]{8}", token):
+        return False
+    # Normalize separators for rejection only, never for group equality.
+    technical = re.sub(r"[-_]", "", token).casefold()
+    return not bool(re.fullmatch(
+        r"(?:[0-9]+[pi]|[248]k|v[0-9]+|(?:8|10|12)bit|"
+        r"av[1c]|hevc|[hx]26[45]|vp[89]|mpeg[24]|xvid|divx|"
+        r"aac[0-9]*|flac|opus|ac3|eac3|ddp?[0-9]*|dts(?:hd)?|"
+        r"web(?:dl|rip)?|bd(?:rip|remux)?|bluray|dvd(?:rip)?|hdtv|remux|"
+        r"hdr[0-9]*|sdr|dv|uhd|fhd|hd|sd|crc32|"
+        r"ass|ssa|srt|vtt|mkv|mp4|raws?|multi|dual|pol|pl|eng|en|jpn|jp|"
+        r"cr|nf|amzn|dsnp|hidive)", technical
+    ))
+
+
 class HubWorkerSubtitle(Subtitle):
     provider_name = "providerhub"
     hash_verifiable = False
@@ -89,6 +124,9 @@ class HubWorkerSubtitle(Subtitle):
             if (isinstance(release_info, str) and isinstance(video_group, str)
                     and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", release_info)
                     and release_info.casefold() == video_group.strip().casefold()):
+                matches.add("release_group")
+            elif release_info in (None, "") and _ansi2_extended_group_match(
+                    getattr(self, "_ansi2_release_evidence", None), video_group):
                 matches.add("release_group")
         elif release_info:
             try:
