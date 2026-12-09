@@ -361,6 +361,12 @@ def ansi2_local_release_evidence(video):
         if name and name not in names:
             names.append(name)
     observations = [_anime_filename_release(name) for name in names]
+    # Sonarr may rename the file, leaving its scene name as the only usable
+    # release observation. Reuse the native scene parse rather than parsing it
+    # again. Keep it subject to the same conflict-neutral evidence merge.
+    scene_group = getattr(video, "_ansi2_scene_release_group", None)
+    if isinstance(scene_group, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", scene_group):
+        observations.append({"release_group": scene_group})
     return {
         key: value
         for item in observations
