@@ -47,14 +47,13 @@ def get_video(path, title, sceneName, providers=None, media_type="movie", contex
             # returns None on failure so we keep the video parsed from the file path.
             scenename_video = _parse_scenename_video(sceneName, os.path.splitext(path)[1], hints)
             if scenename_video is not None:
-                refine_video_with_scenename(initial_video=video, scenename_video=scenename_video)
-                # Preserve the successfully parsed Sonarr scene observation for ANSI2.
-                # The native video group may be filled from this same parse; it is not
-                # independent timing evidence. Do not overwrite original_name.
+                # Record the disk and scene observations before native refinement.
+                # Only the version-scoped ANSI2 evidence consumer uses these fields.
                 if media_type == 'series':
-                    scene_group = getattr(scenename_video, 'release_group', None)
-                    if isinstance(scene_group, str) and scene_group:
-                        video._ansi2_scene_release_group = scene_group
+                    video._ansi2_disk_release_group = getattr(video, 'release_group', None)
+                    video._ansi2_scene_release_group = getattr(scenename_video, 'release_group', None)
+                    video._ansi2_scene_release_name = scenename_video.name
+                refine_video_with_scenename(initial_video=video, scenename_video=scenename_video)
                 logging.debug('BAZARR resulting video object once refined using scene name: %s',
                               json.dumps(vars(video), cls=GuessitEncoder, indent=4, ensure_ascii=False))
 
