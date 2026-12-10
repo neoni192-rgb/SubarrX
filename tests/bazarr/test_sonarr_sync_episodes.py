@@ -716,3 +716,9 @@ def test_match003_default_sync_owns_colliding_episode_ids(schema_session, monkey
     file.pop("releaseGroup")
     file["id"] = payload["episodeFileId"] = 9002
     assert run() == [(8, 18, None, 9002), (9, 19, "Sibling", 9001)]
+
+    # No enabled default must not route a default request to the sibling.
+    schema_session.get(TableArrInstances, 8).enabled = 0
+    schema_session.flush()
+    file["releaseGroup"] = "ShouldNotWrite"
+    assert run() == [(8, 18, None, 9002), (9, 19, "Sibling", 9001)]

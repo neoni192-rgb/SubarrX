@@ -93,7 +93,7 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
         arr_instance_id = default_instance_id(database, 'sonarr')
         if arr_instance_id is None and database.execute(select(TableArrInstances.id).where(
                 TableArrInstances.kind == 'sonarr').limit(1)).first() is not None:
-            logging.warning('BAZARR skipping episode sync without an enabled default Sonarr owner')
+            logging.warning('BAZARR skipping episode sync: no enabled default Sonarr instance')
             return SYNC_SKIPPED_UNREADABLE_EPISODE_FILES
 
     # Get current episodes for the series in ONE narrow-column SELECT.
