@@ -479,3 +479,11 @@ def test_match003_does_not_force_group_on_unsupported_evidence(scene, native):
     from provider_hub.protocol import _ansi2_correct_scene_group
 
     assert _ansi2_correct_scene_group(scene, native) is None
+
+
+@pytest.mark.parametrize("token", ["weekly", "HEVC10bit", "Hi10P", "TrueHD", "DTS-HD-MA", "1080p60"])
+def test_match003_observed_technical_artifacts_stay_neutral(token):
+    from provider_hub.protocol import _ansi2_extended_group_match
+
+    evidence = {"source": {"declared_sync_group": token}, "local": {"release_group": token}}
+    assert not _ansi2_extended_group_match(evidence, token)
