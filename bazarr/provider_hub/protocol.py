@@ -45,7 +45,7 @@ def _ansi2_eligible_group(token):
         r"web(?:dl|rip)?|bd(?:rip|remux)?|bluray|dvd(?:rip)?|hdtv|remux|"
         r"hdr[0-9]*|sdr|dv|uhd|fhd|hd|sd|crc32|"
         r"ass|ssa|srt|vtt|mkv|mp4|raws?|multi|dual|pol|pl|eng|en|jpn|jp|"
-        r"cr|nf|amzn|dsnp|hidive)", technical
+        r"cr|nf|amzn|dsnp|hidive|weekly|hevc(?:8|10|12)bit|hi10p|truehd|dtshdma|[0-9]+[pi][0-9]+)", technical
     ))
 
 
