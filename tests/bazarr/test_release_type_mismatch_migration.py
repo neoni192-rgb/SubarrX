@@ -127,3 +127,32 @@ def test_one_detection_per_item_language_and_release_type(bind):
 
     with bind.connect() as conn:
         assert conn.execute(sa.text(f'SELECT COUNT(*) FROM {_TABLE}')).scalar() == 2
+
+
+def test_native_episode_release_group_migration_is_additive_and_idempotent(bind):
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+    from app.database import TableEpisodes
+
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "migrations", "versions",
+                        "m003e9b7a2c5_episode_release_group.py")
+    spec = importlib.util.spec_from_file_location("_native_episode_release_group", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert TableEpisodes.__table__.c.release_group.nullable
+    assert isinstance(TableEpisodes.__table__.c.release_group.type, sa.Text)
+    with bind.begin() as conn:
+        conn.execute(sa.text("CREATE TABLE table_episodes (id INTEGER PRIMARY KEY, path TEXT NOT NULL)"))
+        conn.execute(sa.text("INSERT INTO table_episodes (id, path) VALUES (1, 'sample.mkv')"))
+        with Operations.context(MigrationContext.configure(conn)):
+            migration.upgrade()
+            migration.upgrade()
+            assert conn.execute(sa.text("SELECT path, release_group FROM table_episodes")).one() == ("sample.mkv", None)
+            conn.execute(sa.text("UPDATE table_episodes SET release_group = 'Ironclad' WHERE id = 1"))
+            migration.upgrade()
+            assert conn.execute(sa.text("SELECT release_group FROM table_episodes")).scalar_one() == "Ironclad"
+            migration.downgrade()
+            migration.downgrade()
+            assert conn.execute(sa.text("SELECT path FROM table_episodes")).scalar_one() == "sample.mkv"
+            migration.upgrade()
+            assert conn.execute(sa.text("SELECT release_group FROM table_episodes")).scalar_one() is None

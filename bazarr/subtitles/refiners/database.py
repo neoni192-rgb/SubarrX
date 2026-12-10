@@ -15,9 +15,25 @@ from .utils import convert_to_guessit
 _TITLE_RE = re.compile(r'\s(\(\d{4}\))')
 
 
+def _stored_episode_release_group(rows):
+    """Only reuse the same file's metadata when the existing path is unambiguous."""
+    if not rows:
+        return None
+    first = rows[0]
+    group = first.release_group
+    if not isinstance(group, str) or not group or not first.episode_file_id:
+        return None
+    owner = (first.arr_instance_id, first.series_id, first.sonarrSeriesId, first.episode_file_id)
+    if any((row.arr_instance_id, row.series_id, row.sonarrSeriesId, row.episode_file_id) != owner
+           or not isinstance(row.release_group, str) or row.release_group.casefold() != group.casefold()
+           for row in rows):
+        return None
+    return group
+
+
 def refine_from_db(path, video):
     if isinstance(video, Episode):
-        data = database.execute(
+        rows = database.execute(
             select(TableShows.title.label('seriesTitle'),
                    TableEpisodes.season,
                    TableEpisodes.episode,
@@ -34,11 +50,16 @@ def refine_from_db(path, video):
                    TableEpisodes.sonarrSeriesId,
                    TableEpisodes.sonarrEpisodeId,
                    TableEpisodes.arr_instance_id,
-                   TableEpisodes.absoluteEpisode)
+                   TableEpisodes.absoluteEpisode,
+                   TableEpisodes.series_id,
+                   TableEpisodes.episode_file_id,
+                   TableEpisodes.release_group)
             .select_from(TableEpisodes)
             .join(TableShows)
             .where((TableEpisodes.path == path_mappings.path_replace_reverse(path)))) \
-            .first()
+            .all()
+        data = rows[0] if rows else None
+        video._ansi2_arr_release_group = _stored_episode_release_group(rows)
 
         if data:
             video.series = _TITLE_RE.sub('', data.seriesTitle)

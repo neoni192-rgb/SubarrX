@@ -51,7 +51,7 @@ def _ansi2_eligible_group(token):
 
 def _ansi2_extended_group_match(evidence, video_group):
     """Use only host-owned, version-scoped release evidence."""
-    if not isinstance(evidence, dict) or not isinstance(video_group, str):
+    if not isinstance(evidence, dict):
         return False
     source = evidence.get("source")
     local = evidence.get("local")
@@ -59,6 +59,11 @@ def _ansi2_extended_group_match(evidence, video_group):
         return False
     token = source.get("declared_sync_group")
     observed = local.get("release_group")
+    stored = local.get("native_arr_group_fallback")
+    if video_group in (None, "") and isinstance(stored, str) and stored == observed:
+        video_group = stored
+    if not isinstance(video_group, str):
+        return False
     correction = local.get("native_scene_group_correction")
     if (isinstance(correction, dict) and isinstance(observed, str)
             and correction.get("before") == video_group
@@ -421,19 +426,38 @@ def ansi2_local_release_evidence(video):
         observations.append({"release_group": corrected})
     elif isinstance(scene_group, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", scene_group):
         observations.append({"release_group": scene_group})
+    # Sonarr supplies a real releaseGroup even for renamed files without a scene
+    # name. Treat it as a local declaration, not a fabricated filename.
+    stored_group = getattr(video, "_ansi2_arr_release_group", None)
+    if _ansi2_eligible_group(stored_group):
+        observations.append({"release_group": stored_group})
+
+    def agrees(key, value, other):
+        if key not in other:
+            return True
+        if key == "release_group":
+            return other[key].casefold() == value.casefold()
+        return other[key] == value
+
     result = {
         key: value
         for item in observations
         for key, value in item.items()
-        if all(key not in other or other[key] == value for other in observations)
+        if all(agrees(key, value, other) for other in observations)
     }
     # Correct only the native artifact from this scene parse, not a conflicting
     # group already present on disk or supplied by another refiner.
-    if (corrected and result.get("release_group") == corrected
+    if (corrected and isinstance(result.get("release_group"), str)
+            and result["release_group"].casefold() == corrected.casefold()
             and hasattr(video, "_ansi2_disk_release_group")
             and video._ansi2_disk_release_group is None
             and getattr(video, "release_group", None) == scene_group):
-        result["native_scene_group_correction"] = {"before": scene_group, "after": corrected}
+        result["native_scene_group_correction"] = {"before": scene_group, "after": result["release_group"]}
+    if (_ansi2_eligible_group(stored_group) and result.get("release_group") == stored_group
+            and getattr(video, "release_group", None) in (None, "")
+            and (scene_group in (None, "") or
+                 (isinstance(scene_group, str) and scene_group.casefold() == stored_group.casefold()))):
+        result["native_arr_group_fallback"] = stored_group
     return result
 
 

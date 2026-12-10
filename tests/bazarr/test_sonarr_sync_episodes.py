@@ -596,19 +596,66 @@ def test_the_episode_fetch_helper_answers_none_for_arr_client_failures(monkeypat
         'a real empty episode list was not passed through as a list')
 
 
-@pytest.mark.parametrize("data,expected", [
-    ({"sceneName": "Keep Scene", "originalFilePath": "C:/downloads/[ASW] Example.mkv"}, "Keep Scene"),
-    ({"sceneName": None, "originalFilePath": "C:/downloads/[ASW] Example.mkv"}, "[ASW] Example"),
-    ({"originalFilePath": r"C:\downloads\[Ironclad] Example.MKV"}, "[Ironclad] Example"),
-    ({"sceneName": "", "originalFilePath": "/downloads/[Trix] Example.mp4"}, "[Trix] Example"),
-    ({"sceneName": "None", "originalFilePath": "/downloads/[DKB] Example.mkv"}, "[DKB] Example"),
-    ({"originalFilePath": "/downloads/"}, None),
-    ({"originalFilePath": "/downloads/Example.ass"}, None),
-    ({"originalFilePath": "/downloads/Example\n.mkv"}, None),
-    ({"originalFilePath": 123}, None),
-    ({}, None),
-])
-def test_match003_original_filename_fallback(data, expected):
-    from sonarr.sync.parser import _episode_scene_name
+def test_match003_native_group_persisted_updated_and_cleared(schema_session, monkeypatch):
+    from types import SimpleNamespace
+    import semver
+    from sqlalchemy import select
+    from app.database import TableEpisodes, TableShows
+    from sonarr.sync import episodes as sync, parser
 
-    assert _episode_scene_name(data) == expected
+    schema_session.add(TableShows(id=10, sonarrSeriesId=7, arr_instance_id=8,
+                                  path="/anime/example", title="Example Anime", year="2026"))
+    schema_session.flush()
+    monkeypatch.setattr(sync, "database", schema_session)
+    monkeypatch.setattr(sync.settings.sonarr, "apikey", "test", raising=False)
+    monkeypatch.setattr(sync.settings.sonarr, "sync_only_monitored_series", False, raising=False)
+    monkeypatch.setattr(sync, "get_sonarr_info", SimpleNamespace(semver=lambda: semver.Version(5, 0, 0)))
+    monkeypatch.setattr(sync, "sonarr_series_owner", lambda *a, **kw: (8, 10))
+    monkeypatch.setattr(sync, "forget_media_by_upstream", lambda *a, **kw: None)
+    events = []
+    scans = []
+    monkeypatch.setattr(sync, "event_stream", lambda **kw: events.append(kw))
+    monkeypatch.setattr(sync, "store_subtitles", lambda *a, **kw: scans.append(a))
+    monkeypatch.setattr(sync.path_mappings, "path_replace_instance", lambda p, *a: p)
+    monkeypatch.setattr(parser, "settings", SimpleNamespace(general=SimpleNamespace(
+        parse_embedded_audio_track=True, enable_strm_support=False)))
+    monkeypatch.setattr(parser, "embedded_audio_reader", lambda *a, **kw: [])
+    monkeypatch.setattr(parser.path_mappings, "path_replace", lambda p: p)
+    def unexpected_http(**kwargs):
+        pytest.fail("Existing episode payload already contains native file metadata")
+    monkeypatch.setattr(sync, "get_episodes_from_sonarr_api", unexpected_http)
+    monkeypatch.setattr(sync, "get_episodesFiles_from_sonarr_api", unexpected_http)
+
+    file = {"id": 9001, "path": "/anime/example/s01e01.mkv",
+            "size": 1_000_000_000, "quality": {"quality": {"name": "WEBDL-1080p"}},
+            "sceneName": None, "releaseGroup": "Ironclad"}
+    payload = {"id": 555, "seriesId": 7, "title": "Pilot", "seasonNumber": 1,
+               "episodeNumber": 1, "monitored": True, "hasFile": True, "episodeFile": file}
+
+    def run():
+        sync.sync_episodes(7, defer_search=True, episodes_data=[payload], arr_instance_id=8)
+        return schema_session.execute(select(TableEpisodes.release_group, TableEpisodes.sceneName,
+                                             TableEpisodes.episode_file_id)).one()
+
+    assert tuple(run()) == ("Ironclad", None, 9001)
+    assert len(scans) == 1
+    events.clear()
+    assert tuple(run()) == ("Ironclad", None, 9001)
+    assert not events
+    file["releaseGroup"] = "Onalrie"
+    assert tuple(run()) == ("Onalrie", None, 9001)
+    assert len(scans) == 1
+    file.pop("releaseGroup")
+    file["id"] = 9002
+    assert tuple(run()) == (None, None, 9002)
+    assert len(scans) == 2
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("Ironclad", "Ironclad"), (" Onalrie ", "Onalrie"), ("Tsundere-Raws", "Tsundere-Raws"),
+    (None, None), (" ", None), (123, None), ("x" * 81, None), ("ASW\nEMBER", None),
+])
+def test_match003_bounds_native_group_without_fabricating_scene(value, expected):
+    from sonarr.sync.parser import _episode_release_group
+
+    assert _episode_release_group({"releaseGroup": value}) == expected

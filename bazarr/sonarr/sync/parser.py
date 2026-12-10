@@ -91,23 +91,13 @@ def seriesParser(show, action, tags_dict, language_profiles, serie_default_profi
     return parsed_series
 
 
-def _episode_scene_name(episode_file):
-    """Reuse the already returned original filename when sceneName is absent."""
-    scene = episode_file.get('sceneName')
-    if isinstance(scene, str) and scene.strip() and scene.strip() != 'None':
-        return scene
-    original = episode_file.get('originalFilePath')
-    if not isinstance(original, str) or not original or len(original) > 4096:
+def _episode_release_group(episode_file):
+    """Bound the native Sonarr metadata; do not infer a group from a path."""
+    value = episode_file.get('releaseGroup')
+    if not isinstance(value, str) or any(ord(c) < 32 or ord(c) == 127 for c in value):
         return None
-    # Sonarr may run on another OS. Never access or retain the original path.
-    if any(ord(c) < 32 or ord(c) == 127 for c in original):
-        return None
-    basename = original.replace(chr(92), '/').rsplit('/', 1)[-1]
-    stem, extension = os.path.splitext(basename)
-    if (not stem or len(basename) > 240 or ':' in basename or
-            extension.lower() not in ('.mkv', '.mp4', '.avi', '.m4v', '.webm', '.ts', '.mov')):
-        return None
-    return stem
+    value = value.strip()
+    return value if 1 <= len(value) <= 80 else None
 
 
 def episodeParser(episode, arr_instance_id=None):
@@ -124,7 +114,7 @@ def episodeParser(episode, arr_instance_id=None):
                         pass
                 if (episode['episodeFile']['size'] > MINIMUM_VIDEO_SIZE or bazarr_file_size > MINIMUM_VIDEO_SIZE or
                         (settings.general.enable_strm_support and episode['episodeFile']['path'].lower().endswith('.strm'))):
-                    sceneName = _episode_scene_name(episode['episodeFile'])
+                    sceneName = episode['episodeFile'].get('sceneName')
 
                     if settings.general.parse_embedded_audio_track:
                         audio_language = embedded_audio_reader(path_mappings.path_replace(episode['episodeFile']
@@ -190,6 +180,7 @@ def episodeParser(episode, arr_instance_id=None):
                             'season': episode['seasonNumber'],
                             'episode': episode['episodeNumber'],
                             'sceneName': sceneName,
+                            'release_group': _episode_release_group(episode['episodeFile']),
                             'monitored': str(bool(episode['monitored'])),
                             'format': video_format,
                             'resolution': video_resolution,

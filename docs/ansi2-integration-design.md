@@ -661,3 +661,24 @@ validation before installation.
 After MATCH-001 B-01 passed and both source repositories merged, reuse the existing host-owned `_ansi2_release_evidence` populated only for ANSI2 0.1.21 episode results. When legacy `release_info` is absent/empty, admit an additional native `release_group` match only if the bounded explicit sync token, the nonconflicting filename-observed group and the native video release group agree case-insensitively. No punctuation aliases or substring matching. Reject bare numbers, CRC32-shaped tokens and recognized technical markers (codec, resolution, source, version, depth, language, etc.). If no corroborating filename group survives or the refined video group is absent/conflicting, leave the candidate neutral. Preserve legacy nonempty release_info and all other providers unchanged.
 
 This is a declared group match, not timing verification. Existing native ComputeScore weights are unchanged (+20 for episode release_group; representative fixture scores 240 vs 220). No new ranking, provider package version, HTTP, identity/download authority, cache or production configuration changes. Synthetic tests exercise ASW, EMBER, AnimeTime, previously unknown token, conflict, exact version scope and technical-token refusal. Real coverage of newly admitted groups and timing compatibility is not established by these fixtures; evaluate separately before a release. No publication or installation in scope.
+
+
+## MATCH-003 - native Sonarr release-group evidence
+
+Renamed local video files can lack the original release name. Use the existing
+Sonarr episode-file payload's releaseGroup field, persisted as a nullable
+release_group on the native episode row during the existing sync. Do not
+fabricate sceneName or access the original download path. A bounded live
+GET-only probe of the current Sonarr 5 API showed originalFilePath absent,
+while releaseGroup was available for some records with missing sceneName.
+
+For the existing exact ANSI2 0.1.21 episode scope, the host may use this
+stored local declaration when the native filename group is absent and all
+available eligible observations agree. Ambiguous path ownership, conflicting
+file identities or groups, and technical labels remain neutral. Existing
+native scene parsing is retained; narrowly bounded corrections use Guessit
+expected_group derived from an explicit local bracketed token, never the
+subtitle source declaration. No global video group mutation, new scorer,
+weight, provider HTTP call, or download authority. Matching group names do
+not independently establish release identity or subtitle timing. Migration
+and resync require separate production deployment authority.

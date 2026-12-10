@@ -487,3 +487,84 @@ def test_match003_observed_technical_artifacts_stay_neutral(token):
 
     evidence = {"source": {"declared_sync_group": token}, "local": {"release_group": token}}
     assert not _ansi2_extended_group_match(evidence, token)
+
+
+@pytest.mark.parametrize("stored,native,scene,source,expected", [
+    ("Ironclad", None, None, "Ironclad", True),
+    ("Onalrie", "", None, "onalrie", True),
+    ("Onalrie", "Onalrie", "Onalrie", "Onalrie", True),
+    ("Onalrie", "Other", "Other", "Onalrie", False),
+    ("Onalrie", None, None, "Ironclad", False),
+    ("Ironclad", None, "Other", "Ironclad", False),
+    ("weekly", None, None, "weekly", False),
+    ("AV1", None, None, "AV1", False),
+    (None, None, None, "Ironclad", False),
+])
+def test_match003_native_arr_group_without_scene(stored, native, scene, source, expected):
+    from provider_hub.protocol import ansi2_local_release_evidence, candidate_from_worker
+    from subliminal_patch.core import Episode
+
+    video = Episode("Example Anime - S01E01 - Title.mkv", "Example Anime", 1, 1)
+    video.release_group = native
+    video._ansi2_scene_release_group = scene
+    video._ansi2_arr_release_group = stored
+    local = ansi2_local_release_evidence(video)
+    sub = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": ["series", "season", "episode"], "release_info": "",
+    })
+    sub._ansi2_release_evidence = {"source": {"declared_sync_group": source}, "local": local}
+    assert ("release_group" in sub.get_matches(video)) is expected
+    assert video.release_group == native
+    assert video.original_name == video.name
+
+
+def test_match003_stored_group_uses_unambiguous_file_owner(schema_session, monkeypatch):
+    from app.database import TableEpisodes, TableShows
+    from subtitles.refiners import database as refiner
+    from subliminal_patch.core import Episode
+
+    path = "/anime/example/s01e01.mkv"
+    def show(local, owner):
+        return TableShows(id=local, sonarrSeriesId=7, arr_instance_id=owner,
+                          path="/anime/example", title="Example Anime", year="2026",
+                          tvdbId=123, alternativeTitles="[]")
+    def episode(local, parent, owner, upstream, number, group, file_id=9001):
+        return TableEpisodes(id=local, series_id=parent, arr_instance_id=owner,
+                             sonarrSeriesId=7, sonarrEpisodeId=upstream, path=path,
+                             title="Pilot", season=1, episode=number, release_group=group,
+                             episode_file_id=file_id)
+
+    schema_session.add(show(10, 8))
+    schema_session.flush()
+    schema_session.add(episode(11, 10, 8, 555, 1, "Ironclad"))
+    schema_session.flush()
+    monkeypatch.setattr(refiner, "database", schema_session)
+    monkeypatch.setattr(refiner.path_mappings, "path_replace_reverse", lambda p: p)
+
+    def get():
+        video = Episode(path, "Example Anime", 1, 1)
+        video.release_group = None
+        refiner.refine_from_db(path, video)
+        assert video.release_group is None
+        return video._ansi2_arr_release_group
+
+    assert get() == "Ironclad"
+    same_file = episode(12, 10, 8, 556, 2, "ironclad")
+    schema_session.add(same_file)
+    schema_session.flush()
+    assert get().casefold() == "ironclad"
+    same_file.release_group = "Other"
+    schema_session.flush()
+    assert get() is None
+    same_file.release_group = "Ironclad"
+    same_file.episode_file_id = 9002
+    schema_session.flush()
+    assert get() is None
+    same_file.episode_file_id = 9001
+    schema_session.add(show(20, 9))
+    schema_session.flush()
+    schema_session.add(episode(21, 20, 9, 555, 1, "Ironclad"))
+    schema_session.flush()
+    assert get() is None

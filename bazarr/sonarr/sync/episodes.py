@@ -33,11 +33,11 @@ bool_map = {"True": True, "False": False}
 
 FEATURE_PREFIX = "SYNC_EPISODES "
 
-# Max rows per batched INSERT. Each episode row binds ~19 values, so
-# 50 stays well under SQLite's legacy SQLITE_MAX_VARIABLE_NUMBER (999)
+# Max rows per batched INSERT. Allow up to 21 values per episode row, so
+# 45 stays under SQLite's legacy SQLITE_MAX_VARIABLE_NUMBER (999)
 # while still amortizing round-trip cost for typical full-season
 # inserts on modern SQLite/PostgreSQL deployments.
-EPISODE_INSERT_CHUNK_SIZE = 50
+EPISODE_INSERT_CHUNK_SIZE = 45
 
 # Returned by sync_episodes when the series was skipped whole: its episode-file
 # answer could not be decoded, or its episode list could not be fetched or
@@ -104,6 +104,7 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
             'season': row.season,
             'episode': row.episode,
             'sceneName': row.sceneName,
+            'release_group': row.release_group,
             'monitored': row.monitored,
             'format': row.format,
             'resolution': row.resolution,
@@ -123,6 +124,7 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
                           TableEpisodes.season,
                           TableEpisodes.episode,
                           TableEpisodes.sceneName,
+                          TableEpisodes.release_group,
                           TableEpisodes.monitored,
                           TableEpisodes.format,
                           TableEpisodes.resolution,
