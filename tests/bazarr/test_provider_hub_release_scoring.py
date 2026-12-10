@@ -435,8 +435,10 @@ def test_match003_scene_evidence_respects_filename_conflicts(name, original, sce
 def test_match003_native_scene_correction_is_local_and_nonmutating(scene, native, group):
     from provider_hub.protocol import ansi2_local_release_evidence, candidate_from_worker
 
-    video = _video()
-    video.name = video.original_name = "Example Anime - S01E01 - Title.mkv"
+    from subliminal_patch.core import Episode
+
+    video = Episode("Example Anime - S01E01 - Title.mkv", "Example Anime", 1, 1)
+    video.original_name = video.name
     video.release_group = native
     video._ansi2_disk_release_group = None
     video._ansi2_scene_release_group = native
