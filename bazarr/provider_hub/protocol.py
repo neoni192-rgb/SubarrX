@@ -31,25 +31,8 @@ class WorkerProtocolError(ValueError):
     """Raised when a provider worker response violates the V1 ABI."""
 
 
-def _ansi2_extended_group_match(evidence, video_group):
-    """Use only the host-owned, version-scoped release evidence.
-
-    A source sync token is a declaration, not proof of subtitle timing.
-    Require a nonconflicting filename observation as well as native video
-    group metadata. Technical tokens never become new group matches.
-    """
-    if not isinstance(evidence, dict) or not isinstance(video_group, str):
-        return False
-    source = evidence.get("source")
-    local = evidence.get("local")
-    if not isinstance(source, dict) or not isinstance(local, dict):
-        return False
-    token = source.get("declared_sync_group")
-    observed = local.get("release_group")
-    if (not isinstance(token, str) or not isinstance(observed, str)
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", token)
-            or token.casefold() != video_group.strip().casefold()
-            or token.casefold() != observed.casefold()):
+def _ansi2_eligible_group(token):
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", token):
         return False
     if not re.search(r"[A-Za-z]", token) or re.fullmatch(r"[0-9A-Fa-f]{8}", token):
         return False
@@ -64,6 +47,26 @@ def _ansi2_extended_group_match(evidence, video_group):
         r"ass|ssa|srt|vtt|mkv|mp4|raws?|multi|dual|pol|pl|eng|en|jpn|jp|"
         r"cr|nf|amzn|dsnp|hidive)", technical
     ))
+
+
+def _ansi2_extended_group_match(evidence, video_group):
+    """Use only host-owned, version-scoped release evidence."""
+    if not isinstance(evidence, dict) or not isinstance(video_group, str):
+        return False
+    source = evidence.get("source")
+    local = evidence.get("local")
+    if not isinstance(source, dict) or not isinstance(local, dict):
+        return False
+    token = source.get("declared_sync_group")
+    observed = local.get("release_group")
+    correction = local.get("native_scene_group_correction")
+    if (isinstance(correction, dict) and isinstance(observed, str)
+            and correction.get("before") == video_group
+            and correction.get("after") == observed):
+        video_group = observed
+    return (_ansi2_eligible_group(token) and isinstance(observed, str)
+            and token.casefold() == video_group.strip().casefold()
+            and token.casefold() == observed.casefold())
 
 
 class HubWorkerSubtitle(Subtitle):
