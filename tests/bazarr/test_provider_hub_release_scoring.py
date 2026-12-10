@@ -424,3 +424,56 @@ def test_match003_scene_evidence_respects_filename_conflicts(name, original, sce
     assert result.get("release_group") == expected
     assert video.release_group == "Keep"
     assert video.original_name == original
+
+
+@pytest.mark.parametrize("scene,native,group", [
+    ("[Onalrie] Example Anime - S01E10 [1080p WEBRip AV1] {Tags:L0;V7;C3;A=ja;S=en;}.mkv", "S", "Onalrie"),
+    ("[Ironclad] Example Anime - 01 [10bit.1080p.AV1].mkv", "AV1", "Ironclad"),
+    ("[DKB] Example Anime - S01E18 [1080p][HEVC x265 10bit][Multi-Subs][weekly].mkv", "weekly", "DKB"),
+    ("[Sokudo] Example Anime - 01 [1080p][AV1][multisub].mkv", "AV1", "Sokudo"),
+])
+def test_match003_native_scene_correction_is_local_and_nonmutating(scene, native, group):
+    from provider_hub.protocol import ansi2_local_release_evidence, candidate_from_worker
+
+    video = _video()
+    video.name = video.original_name = "Example Anime - S01E01 - Title.mkv"
+    video.release_group = native
+    video._ansi2_disk_release_group = None
+    video._ansi2_scene_release_group = native
+    video._ansi2_scene_release_name = scene
+    local = ansi2_local_release_evidence(video)
+    assert local["release_group"] == group
+    assert local["native_scene_group_correction"] == {"before": native, "after": group}
+    sub = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": ["series", "season", "episode"], "release_info": "",
+    })
+    sub._ansi2_release_evidence = {"source": {"declared_sync_group": group}, "local": local}
+    assert "release_group" in sub.get_matches(video)
+    assert video.release_group == native
+    sub._ansi2_release_evidence["source"]["declared_sync_group"] = "Other"
+    assert "release_group" not in sub.get_matches(video)
+    sub._ansi2_release_evidence["source"]["declared_sync_group"] = group
+    video.release_group = "DifferentRefiner"
+    assert "release_group" not in sub.get_matches(video)
+    video.release_group = native
+    video._ansi2_disk_release_group = "DifferentDiskGroup"
+    assert "native_scene_group_correction" not in ansi2_local_release_evidence(video)
+    video._ansi2_disk_release_group = None
+    video.original_name = "[Other] Example Anime - 01 [1080p].mkv"
+    assert "release_group" not in ansi2_local_release_evidence(video)
+
+
+@pytest.mark.parametrize("scene,native", [
+    ("[Onalrie] Example Anime - 01 [1080p AV1].mkv", "Other"),
+    ("[AV1] Example Anime - 01 [1080p AV1].mkv", "weekly"),
+    ("[Ironclad] Example Anime - 01 [1080p].mkv", "AV1"),
+    ("[DKB] Example Anime - 01 [1080p].mkv", "weekly"),
+    ("[Onalrie] Example Anime - 01 [1080p].mkv", "S"),
+    ("[Ironclad] Example Anime [1080p AV1].mkv", "AV1"),
+])
+def test_match003_does_not_force_group_on_unsupported_evidence(scene, native):
+    from provider_hub.protocol import _ansi2_correct_scene_group
+
+    assert _ansi2_correct_scene_group(scene, native) is None
