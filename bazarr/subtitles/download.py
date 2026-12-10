@@ -52,7 +52,8 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     hi_required = "force HI" if all([x.hi for x in language_set]) else "don't prefer"
 
     try:
-        video = get_video(force_unicode(path), title, sceneName, providers=providers, media_type=media_type)
+        video = get_video(force_unicode(path), title, sceneName, providers=providers, media_type=media_type,
+                          **({"arr_instance_id": arr_instance_id} if arr_instance_id is not None else {}))
     except ValueError as e:
         logging.exception(f'BAZARR Unable to get video object for {path}: {e}')  # noqa: G004
         return None

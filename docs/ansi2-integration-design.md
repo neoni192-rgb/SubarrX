@@ -682,3 +682,10 @@ subtitle source declaration. No global video group mutation, new scorer,
 weight, provider HTTP call, or download authority. Matching group names do
 not independently establish release identity or subtitle timing. Migration
 and resync require separate production deployment authority.
+
+The B-01/B-02 review closure requires a caller-supplied Sonarr owner for
+stored group evidence, the existing owner-specific path mapping, and an
+owner-scoped episode/parent lookup. A legacy lookup without owner may still
+supply its existing metadata but cannot supply the new group evidence.
+The default episode sync resolves the enabled default before all row reads
+and writes; a pre-backfill unowned bulk path does not persist the group.

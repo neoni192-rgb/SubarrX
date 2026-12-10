@@ -85,6 +85,17 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
     logging.debug('BAZARR Starting episodes sync from Sonarr for series ID %s.', series_id)
     apikey_sonarr = settings.sonarr.apikey
 
+    # Legacy HTTP settings follow the enabled default. Resolve its owner
+    # before any upstream-id lookup or mutation, not from a possibly colliding
+    # parent row. An install without saved instances may still use the legacy
+    # unowned path, but must not persist new release-group evidence there.
+    if arr_instance_id is None:
+        arr_instance_id = default_instance_id(database, 'sonarr')
+        if arr_instance_id is None and database.execute(select(TableArrInstances.id).where(
+                TableArrInstances.kind == 'sonarr').limit(1)).first() is not None:
+            logging.warning('BAZARR skipping episode sync without an enabled default Sonarr owner')
+            return SYNC_SKIPPED_UNREADABLE_EPISODE_FILES
+
     # Get current episodes for the series in ONE narrow-column SELECT.
     # Pre-refactor this issued two adjacent queries: a small one for the
     # id list, then a `select(TableEpisodes)` that pulled the FULL row
@@ -179,26 +190,8 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
     if arr_instance_id is not None:
         owner_instance_id = arr_instance_id
 
-    # An empty answer used to do nothing, so the delete it now drives must not
-    # become a new cross-instance hazard: upstream ids are not unique across
-    # instances, and the legacy unscoped query spans them. Scope an empty-list
-    # delete on the default path to the enabled default instance, the owner of
-    # a default call's rows. A pre-backfill install has no instances at all, so
-    # every row is the implicit default's and the delete stays unscoped as
-    # before. Saved instances without an enabled default name no owner for the
-    # deletion, so the series is skipped rather than risk another instance's
-    # rows.
+    # Both normal and empty-list writes use the same resolved owner.
     delete_scope = arr_instance_id
-    if not episodes and delete_scope is None:
-        delete_scope = default_instance_id(database, "sonarr")
-        if delete_scope is None and database.execute(
-                select(TableArrInstances.id)
-                .where(TableArrInstances.kind == "sonarr")
-                .limit(1)).first() is not None:
-            logging.warning("BAZARR cannot tell which instance owns the episodes of series %s "
-                            "because no enabled default Sonarr instance exists; the series was "
-                            "skipped and no episode was deleted", series_id)
-            return SYNC_SKIPPED_UNREADABLE_EPISODE_FILES
 
     sonarr_version = get_sonarr_info.semver()
     if episodes and not (sonarr_version and sonarr_version >= semver.Version(*(4, 0, 9, 2421))):
@@ -258,12 +251,14 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
                 current_episodes_sonarr.append(episode['id'])
 
                 # Parse episode data
+                parsed_episode = episodeParser(episode, arr_instance_id=owner_instance_id)
+                if arr_instance_id is None:
+                    parsed_episode.pop('release_group', None)
                 if episode['id'] in current_episodes_in_db_row_as_dict:
-                    parsed_episode = episodeParser(episode, arr_instance_id=owner_instance_id)
                     if not set(parsed_episode.items()).issubset(set(current_episodes_in_db_row_as_dict[episode['id']].items())):
                         episodes_to_update.append(parsed_episode)
                 else:
-                    episodes_to_add.append(episodeParser(episode, arr_instance_id=owner_instance_id))
+                    episodes_to_add.append(parsed_episode)
 
     if sync_monitored:
         # try to avoid unnecessary database calls
@@ -458,9 +453,11 @@ def sync_one_episode_for_instance(arr_instance_id, episode_id, **kwargs):
 def sync_one_episode(episode_id, defer_search=False, is_signalr=False,
                      arr_instance_id=None, arr_client=None):
     logging.debug('BAZARR syncing this specific episode from Sonarr: %s', episode_id)
-    if arr_instance_id is None and skip_unscoped_sync(
-            database, 'sonarr', settings.general.use_sonarr, f'episode {episode_id}'):
-        return
+    if arr_instance_id is None:
+        arr_instance_id = default_instance_id(database, 'sonarr')
+        if arr_instance_id is None:
+            skip_unscoped_sync(database, 'sonarr', settings.general.use_sonarr, f'episode {episode_id}')
+            return
     apikey_sonarr = settings.sonarr.apikey
 
     # Check if there's a row in database for this episode ID

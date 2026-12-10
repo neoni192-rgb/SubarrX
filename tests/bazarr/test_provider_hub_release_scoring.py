@@ -521,50 +521,75 @@ def test_match003_native_arr_group_without_scene(stored, native, scene, source, 
 
 
 def test_match003_stored_group_uses_unambiguous_file_owner(schema_session, monkeypatch):
-    from app.database import TableEpisodes, TableShows
+    from app.database import TableArrInstances, TableEpisodes, TableShows
     from subtitles.refiners import database as refiner
     from subliminal_patch.core import Episode
+    from utilities import path_mappings as mappings_module
 
-    path = "/anime/example/s01e01.mkv"
-    def show(local, owner):
-        return TableShows(id=local, sonarrSeriesId=7, arr_instance_id=owner,
+    local_path = "/anime/example/s01e01.mkv"
+    remote_a = "/remote-a/example/s01e01.mkv"
+    remote_b = "/remote-b/example/s01e01.mkv"
+
+    def owner(local, name, remote):
+        return TableArrInstances(id=local, kind="sonarr", stable_key=name, name=name,
+                                 enabled=1, is_default=int(local == 8), ip="127.0.0.1",
+                                 port=8989, base_url="/", ssl=0, verify_ssl=0,
+                                 http_timeout=60, api_key="fixture",
+                                 path_mappings=f'[["{remote}", "/anime"]]')
+
+    def show(local, instance):
+        return TableShows(id=local, sonarrSeriesId=7, arr_instance_id=instance,
                           path="/anime/example", title="Example Anime", year="2026",
                           tvdbId=123, alternativeTitles="[]")
-    def episode(local, parent, owner, upstream, number, group, file_id=9001):
-        return TableEpisodes(id=local, series_id=parent, arr_instance_id=owner,
+
+    def episode(local, parent, instance, upstream, number, group, path, file_id=9001):
+        return TableEpisodes(id=local, series_id=parent, arr_instance_id=instance,
                              sonarrSeriesId=7, sonarrEpisodeId=upstream, path=path,
                              title="Pilot", season=1, episode=number, release_group=group,
                              episode_file_id=file_id)
 
-    schema_session.add(show(10, 8))
+    schema_session.add_all([owner(8, "a", "/remote-a"), owner(9, "b", "/remote-b")])
+    schema_session.add_all([show(10, 8), show(20, 9)])
     schema_session.flush()
-    schema_session.add(episode(11, 10, 8, 555, 1, "Ironclad"))
+    schema_session.add_all([episode(11, 10, 8, 555, 1, "Ironclad", remote_a),
+                            episode(21, 20, 9, 555, 1, "Onalrie", remote_b)])
     schema_session.flush()
     monkeypatch.setattr(refiner, "database", schema_session)
-    monkeypatch.setattr(refiner.path_mappings, "path_replace_reverse", lambda p: p)
+    # Exercise the actual existing per-instance mapping functions, with a
+    # misleading global mapping that points at the other instance.
+    import app.database as db_module
+    monkeypatch.setattr(db_module, "database", schema_session)
+    monkeypatch.setattr(mappings_module.path_mappings, "path_mapping_series",
+                        [["/remote-b", "/anime"]])
 
-    def get():
-        video = Episode(path, "Example Anime", 1, 1)
+    def get(instance):
+        video = Episode(local_path, "Example Anime", 1, 1)
         video.release_group = None
-        refiner.refine_from_db(path, video)
+        if instance is not None:
+            video._ansi2_arr_owner = instance
+        refiner.refine_from_db(local_path, video)
         assert video.release_group is None
-        return video._ansi2_arr_release_group
+        return video
 
-    assert get() == "Ironclad"
-    same_file = episode(12, 10, 8, 556, 2, "ironclad")
+    assert get(8)._ansi2_arr_release_group == "Ironclad"
+    assert get(8).arr_instance_id == 8
+    assert get(9)._ansi2_arr_release_group == "Onalrie"
+    assert get(None)._ansi2_arr_release_group is None
+    assert get(99)._ansi2_arr_release_group is None
+
+    same_file = episode(12, 10, 8, 556, 2, "ironclad", remote_a)
     schema_session.add(same_file)
     schema_session.flush()
-    assert get().casefold() == "ironclad"
+    assert get(8)._ansi2_arr_release_group.casefold() == "ironclad"
     same_file.release_group = "Other"
     schema_session.flush()
-    assert get() is None
+    assert get(8)._ansi2_arr_release_group is None
     same_file.release_group = "Ironclad"
     same_file.episode_file_id = 9002
     schema_session.flush()
-    assert get() is None
-    same_file.episode_file_id = 9001
-    schema_session.add(show(20, 9))
+    assert get(8)._ansi2_arr_release_group is None
+    # A missing path in the requested instance must not fall through to B.
+    schema_session.delete(same_file)
+    schema_session.delete(schema_session.get(TableEpisodes, 11))
     schema_session.flush()
-    schema_session.add(episode(21, 20, 9, 555, 1, "Ironclad"))
-    schema_session.flush()
-    assert get() is None
+    assert get(8)._ansi2_arr_release_group is None

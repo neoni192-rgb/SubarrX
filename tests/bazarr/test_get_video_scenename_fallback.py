@@ -136,3 +136,19 @@ def test_match003_real_renamed_anime_scene_group_is_preserved():
         "source": {"declared_sync_group": "ASW"}, "local": local,
     }
     assert subtitle.get_matches(video) == {"series", "season", "episode", "release_group"}
+
+
+def test_match003_caller_owner_reaches_native_refiner():
+    import subtitles.utils as u
+
+    video = _on_disk_episode()
+    seen = []
+
+    def refine(path, parsed):
+        seen.append((path, getattr(parsed, '_ansi2_arr_owner', None)))
+
+    with patch.object(u, 'parse_video', return_value=video), \
+            patch.object(u, 'registered_refiners', {'database': refine}):
+        assert u.get_video(PATH, 'Rick and Morty', 'None', media_type='series',
+                           arr_instance_id=8) is video
+    assert seen == [(PATH, 8)]
