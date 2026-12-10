@@ -349,6 +349,54 @@ def _anime_filename_release(name):
     return result
 
 
+def _ansi2_correct_scene_group(scene_name, native_group):
+    """Retry observed parser artifacts using a local Guessit group hint.
+
+    The subtitle provider token is never a parsing hint. Do not repair an
+    arbitrary disagreement between plausible release group names.
+    """
+    from guessit import guessit
+
+    if not isinstance(scene_name, str) or not isinstance(native_group, str):
+        return None
+    if len(scene_name) > 360 or any(ord(c) < 32 or ord(c) == 127 for c in scene_name):
+        return None
+    # Some indexers append a structured Tags decoration to the scene name.
+    decoration = re.search(r"\s*\{Tags:[^{}\r\n]{1,120}\}(?=\.[A-Za-z0-9]+$)", scene_name)
+    clean = scene_name[:decoration.start()] + scene_name[decoration.end():] if decoration else scene_name
+    if not _release_filename(clean):
+        return None
+    leading = re.match(r"^\[([A-Za-z0-9][A-Za-z0-9_-]{0,39})\]\s+", clean)
+    if not leading or not _ansi2_eligible_group(leading.group(1)):
+        return None
+    token = leading.group(1)
+    if token.casefold() == native_group.casefold():
+        return None
+    raw = native_group.casefold()
+    tail = clean[leading.end():]
+    if raw == "av1":
+        if not re.search(r"\[[^\[\]]*\bAV1\b[^\[\]]*\]", tail, re.I):
+            return None
+    elif raw == "weekly":
+        if not re.search(r"\[weekly\](?=\.[A-Za-z0-9]+$)", tail, re.I):
+            return None
+    elif raw == "s":
+        if not decoration or not re.search(r";S=", decoration.group(), re.I):
+            return None
+    else:
+        return None
+    try:
+        guess = guessit(clean, {"type": "episode", "expected_group": [token]})
+    except Exception:
+        return None
+    group = guess.get("release_group")
+    if (isinstance(group, str) and group.casefold() == token.casefold()
+            and type(guess.get("episode")) is int and guess["episode"] > 0
+            and isinstance(guess.get("screen_size"), str)):
+        return token
+    return None
+
+
 def ansi2_local_release_evidence(video):
     """Keep filename evidence separate from existing refined video metadata.
 
@@ -368,14 +416,25 @@ def ansi2_local_release_evidence(video):
     # release observation. Reuse the native scene parse rather than parsing it
     # again. Keep it subject to the same conflict-neutral evidence merge.
     scene_group = getattr(video, "_ansi2_scene_release_group", None)
-    if isinstance(scene_group, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", scene_group):
+    corrected = _ansi2_correct_scene_group(getattr(video, "_ansi2_scene_release_name", None), scene_group)
+    if corrected:
+        observations.append({"release_group": corrected})
+    elif isinstance(scene_group, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", scene_group):
         observations.append({"release_group": scene_group})
-    return {
+    result = {
         key: value
         for item in observations
         for key, value in item.items()
         if all(key not in other or other[key] == value for other in observations)
     }
+    # Correct only the native artifact from this scene parse, not a conflicting
+    # group already present on disk or supplied by another refiner.
+    if (corrected and result.get("release_group") == corrected
+            and hasattr(video, "_ansi2_disk_release_group")
+            and video._ansi2_disk_release_group is None
+            and getattr(video, "release_group", None) == scene_group):
+        result["native_scene_group_correction"] = {"before": scene_group, "after": corrected}
+    return result
 
 
 def anime_probe_result(payload):
