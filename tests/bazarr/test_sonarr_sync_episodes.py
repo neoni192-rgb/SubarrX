@@ -594,3 +594,21 @@ def test_the_episode_fetch_helper_answers_none_for_arr_client_failures(monkeypat
         apikey_sonarr='x', series_id=7,
         arr_client=SimpleNamespace(get=lambda path: FakeResponse(200))) == [], (
         'a real empty episode list was not passed through as a list')
+
+
+@pytest.mark.parametrize("data,expected", [
+    ({"sceneName": "Keep Scene", "originalFilePath": "C:/downloads/[ASW] Example.mkv"}, "Keep Scene"),
+    ({"sceneName": None, "originalFilePath": "C:/downloads/[ASW] Example.mkv"}, "[ASW] Example"),
+    ({"originalFilePath": r"C:\downloads\[Ironclad] Example.MKV"}, "[Ironclad] Example"),
+    ({"sceneName": "", "originalFilePath": "/downloads/[Trix] Example.mp4"}, "[Trix] Example"),
+    ({"sceneName": "None", "originalFilePath": "/downloads/[DKB] Example.mkv"}, "[DKB] Example"),
+    ({"originalFilePath": "/downloads/"}, None),
+    ({"originalFilePath": "/downloads/Example.ass"}, None),
+    ({"originalFilePath": "/downloads/Example\n.mkv"}, None),
+    ({"originalFilePath": 123}, None),
+    ({}, None),
+])
+def test_match003_original_filename_fallback(data, expected):
+    from sonarr.sync.parser import _episode_scene_name
+
+    assert _episode_scene_name(data) == expected
