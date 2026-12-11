@@ -689,3 +689,9 @@ owner-scoped episode/parent lookup. A legacy lookup without owner may still
 supply its existing metadata but cannot supply the new group evidence.
 The default episode sync resolves the enabled default before all row reads
 and writes; a pre-backfill unowned bulk path does not persist the group.
+
+The default-source episode sync cannot infer a secondary instance from an
+upstream series ID. A nondefault prefetched payload must carry its explicit
+source owner, as the instance-aware orchestrators already do. A nonempty
+payload without a scoped parent, where only a different instance owns that
+series ID, is skipped rather than creating an incorrectly attributed row.

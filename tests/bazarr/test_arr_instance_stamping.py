@@ -202,7 +202,7 @@ def test_episode_insert_inherits_parent_owner_and_local_id(schema_session, monke
     assert row.series_id == 5  # parent.id, inherited
 
 
-def test_episode_insert_inherits_nondefault_owner(schema_session, monkeypatch):
+def test_episode_insert_preserves_explicit_nondefault_owner(schema_session, monkeypatch):
     import sonarr.sync.episodes as ep_mod
 
     _seed_default(schema_session, "sonarr")  # default exists but parent is owned elsewhere
@@ -220,12 +220,13 @@ def test_episode_insert_inherits_nondefault_owner(schema_session, monkeypatch):
 
     episodes_data = [{"id": 100, "hasFile": True, "monitored": True, "episodeFileId": 100,
                       "episodeFile": {"size": 999999, "path": "/tv/s/e"}}]
-    ep_mod.sync_episodes(series_id=5, episodes_data=episodes_data, defer_search=True)
+    # A prefetched nondefault payload must carry its source owner.
+    ep_mod.sync_episodes(series_id=5, episodes_data=episodes_data, defer_search=True, arr_instance_id=2)
 
     row = schema_session.execute(
         select(TableEpisodes.arr_instance_id, TableEpisodes.series_id)
         .where(TableEpisodes.sonarrEpisodeId == 100)).first()
-    assert row.arr_instance_id == 2  # NOT the default - inherited from the parent series
+    assert row.arr_instance_id == 2  # NOT the default - explicit source owner
     assert row.series_id == 77
 
 
@@ -502,13 +503,13 @@ def test_a_bulk_episode_sync_queues_each_search_for_the_owning_instance(
     video = tmp_path / "e.mkv"
     video.write_bytes(b"")
     _seed_default(schema_session, "sonarr")
-    # Owned by an instance other than the default, and synced without naming it.
+    # A secondary instance's prefetched payload carries its source owner.
     schema_session.execute(insert(TableShows).values(
         sonarrSeriesId=5, id=77, arr_instance_id=2, path="/tv/s", title="S",
         audio_language="[]"))
     ep_mod, jobs = _episode_sync(monkeypatch, schema_session, video)
 
-    ep_mod.sync_episodes(series_id=5, defer_search=False, episodes_data=[
+    ep_mod.sync_episodes(series_id=5, defer_search=False, arr_instance_id=2, episodes_data=[
         {"id": 100, "hasFile": True, "monitored": True, "episodeFileId": 100,
          "episodeFile": {"size": 999999, "path": str(video)}}])
 

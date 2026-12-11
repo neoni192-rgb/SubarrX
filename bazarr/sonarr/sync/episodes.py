@@ -72,6 +72,13 @@ def check_actual_file_size(original_episode_path):
     return bazarr_file_size > MINIMUM_VIDEO_SIZE
 
 
+def _series_owned_elsewhere(series_id, owner):
+    """A missing scoped parent must not be borrowed from another Sonarr."""
+    return database.execute(select(TableShows.id).where(
+        TableShows.sonarrSeriesId == series_id,
+        TableShows.arr_instance_id != owner).limit(1)).first() is not None
+
+
 def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data=None,
                   arr_instance_id=None, arr_client=None):
     """Sync one series' episodes between Sonarr and the local DB.
@@ -190,6 +197,13 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
     if arr_instance_id is not None:
         owner_instance_id = arr_instance_id
 
+    # A default-source payload cannot inherit a secondary parent's identity.
+    # An empty payload may still clean up existing rows in its own scope.
+    if (episodes and arr_instance_id is not None and parent_local_id is None
+            and _series_owned_elsewhere(series_id, arr_instance_id)):
+        logging.warning('BAZARR skipping episode sync: series has no parent in the requested Sonarr instance')
+        return SYNC_SKIPPED_UNREADABLE_EPISODE_FILES
+
     # Both normal and empty-list writes use the same resolved owner.
     delete_scope = arr_instance_id
 
@@ -271,15 +285,9 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
 
     if not episodes:
         # An empty answer removes every row of the series in the owning scope.
-        # The current-rows read above ran unscoped on the default path, so its
-        # id list can hold another instance's episode ids for this series, and
-        # upstream episode ids collide across instances and series: applying
-        # that list to the owning scope could delete and clean up an unrelated
-        # series' episode that happens to share an id. This read only decides
-        # whether there is anything to delete; the delete below is carried by
-        # the series clause in the owning scope, never by an id list. Within
-        # one instance an episode id belongs to exactly one series, so the
-        # series clause never blocks a legitimate delete.
+        # This read only decides whether there is anything to delete. The
+        # delete below is carried by the series clause in the resolved owning
+        # scope, never by an upstream-id list.
         episodes_to_delete = database.execute(
             scoped(select(TableEpisodes.sonarrEpisodeId)
                    .where(TableEpisodes.sonarrSeriesId == series_id),
@@ -497,6 +505,10 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False,
                     database, episode_data['seriesId'], arr_instance_id)
                 if arr_instance_id is not None:
                     owner_instance_id = arr_instance_id
+            if (parent_local_id is None and episode_data.get('seriesId') is not None
+                    and _series_owned_elsewhere(episode_data['seriesId'], arr_instance_id)):
+                logging.warning('BAZARR skipping episode sync: series has no parent in the requested Sonarr instance')
+                return
             episode = episodeParser(episode_data, arr_instance_id=owner_instance_id)
     except Exception:
         logging.exception('BAZARR cannot get episode returned by SignalR feed from Sonarr API.')
