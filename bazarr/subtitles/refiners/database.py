@@ -7,7 +7,7 @@ import re
 from subliminal import Episode, Movie
 
 from utilities.path_mappings import path_mappings
-from app.database import TableShows, TableEpisodes, TableMovies, database, select
+from app.database import TableShows, TableEpisodes, TableMovies, TableArrInstances, database, select
 
 from .utils import convert_to_guessit
 
@@ -15,9 +15,40 @@ from .utils import convert_to_guessit
 _TITLE_RE = re.compile(r'\s(\(\d{4}\))')
 
 
+def _stored_episode_release_group(rows):
+    """Only reuse the same file's metadata when the existing path is unambiguous."""
+    if not rows:
+        return None
+    first = rows[0]
+    group = first.release_group
+    if not isinstance(group, str) or not group or not first.episode_file_id:
+        return None
+    owner = (first.arr_instance_id, first.series_id, first.sonarrSeriesId, first.episode_file_id)
+    if any((row.arr_instance_id, row.series_id, row.sonarrSeriesId, row.episode_file_id) != owner
+           or not isinstance(row.release_group, str) or row.release_group.casefold() != group.casefold()
+           for row in rows):
+        return None
+    return group
+
+
 def refine_from_db(path, video):
     if isinstance(video, Episode):
-        data = database.execute(
+        # Do not infer the scoring owner from the global reverse mapping.
+        owner = getattr(video, '_ansi2_arr_owner', None)
+        has_owner = type(owner) is int and owner > 0
+        video._ansi2_arr_release_group = None
+        if has_owner:
+            enabled = database.execute(select(TableArrInstances.id).where(
+                TableArrInstances.id == owner, TableArrInstances.kind == 'sonarr',
+                TableArrInstances.enabled == 1)).scalar_one_or_none()
+            if enabled is None:
+                return video
+            remote_path = path_mappings.path_replace_reverse_instance(path, owner, 'episode')
+            if path_mappings.path_replace_instance(remote_path, owner, 'episode') != path:
+                return video
+        else:
+            remote_path = path_mappings.path_replace_reverse(path)
+        stmt = (
             select(TableShows.title.label('seriesTitle'),
                    TableEpisodes.season,
                    TableEpisodes.episode,
@@ -34,11 +65,21 @@ def refine_from_db(path, video):
                    TableEpisodes.sonarrSeriesId,
                    TableEpisodes.sonarrEpisodeId,
                    TableEpisodes.arr_instance_id,
-                   TableEpisodes.absoluteEpisode)
+                   TableEpisodes.absoluteEpisode,
+                   TableEpisodes.series_id,
+                   TableEpisodes.episode_file_id,
+                   TableEpisodes.release_group)
             .select_from(TableEpisodes)
             .join(TableShows)
-            .where((TableEpisodes.path == path_mappings.path_replace_reverse(path)))) \
-            .first()
+            .where(TableEpisodes.path == remote_path))
+        if has_owner:
+            stmt = stmt.where(TableEpisodes.arr_instance_id == owner,
+                              TableShows.arr_instance_id == owner,
+                              TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
+        rows = database.execute(stmt).all()
+        data = rows[0] if rows else None
+        if has_owner:
+            video._ansi2_arr_release_group = _stored_episode_release_group(rows)
 
         if data:
             video.series = _TITLE_RE.sub('', data.seriesTitle)

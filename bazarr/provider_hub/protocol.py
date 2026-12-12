@@ -31,25 +31,8 @@ class WorkerProtocolError(ValueError):
     """Raised when a provider worker response violates the V1 ABI."""
 
 
-def _ansi2_extended_group_match(evidence, video_group):
-    """Use only the host-owned, version-scoped release evidence.
-
-    A source sync token is a declaration, not proof of subtitle timing.
-    Require a nonconflicting filename observation as well as native video
-    group metadata. Technical tokens never become new group matches.
-    """
-    if not isinstance(evidence, dict) or not isinstance(video_group, str):
-        return False
-    source = evidence.get("source")
-    local = evidence.get("local")
-    if not isinstance(source, dict) or not isinstance(local, dict):
-        return False
-    token = source.get("declared_sync_group")
-    observed = local.get("release_group")
-    if (not isinstance(token, str) or not isinstance(observed, str)
-            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", token)
-            or token.casefold() != video_group.strip().casefold()
-            or token.casefold() != observed.casefold()):
+def _ansi2_eligible_group(token):
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", token):
         return False
     if not re.search(r"[A-Za-z]", token) or re.fullmatch(r"[0-9A-Fa-f]{8}", token):
         return False
@@ -62,8 +45,33 @@ def _ansi2_extended_group_match(evidence, video_group):
         r"web(?:dl|rip)?|bd(?:rip|remux)?|bluray|dvd(?:rip)?|hdtv|remux|"
         r"hdr[0-9]*|sdr|dv|uhd|fhd|hd|sd|crc32|"
         r"ass|ssa|srt|vtt|mkv|mp4|raws?|multi|dual|pol|pl|eng|en|jpn|jp|"
-        r"cr|nf|amzn|dsnp|hidive)", technical
+        r"cr|nf|amzn|dsnp|hidive|weekly|hevc(?:8|10|12)bit|hi10p|truehd|dtshdma|[0-9]+[pi][0-9]+)", technical
     ))
+
+
+def _ansi2_extended_group_match(evidence, video_group):
+    """Use only host-owned, version-scoped release evidence."""
+    if not isinstance(evidence, dict):
+        return False
+    source = evidence.get("source")
+    local = evidence.get("local")
+    if not isinstance(source, dict) or not isinstance(local, dict):
+        return False
+    token = source.get("declared_sync_group")
+    observed = local.get("release_group")
+    stored = local.get("native_arr_group_fallback")
+    if video_group in (None, "") and isinstance(stored, str) and stored == observed:
+        video_group = stored
+    if not isinstance(video_group, str):
+        return False
+    correction = local.get("native_scene_group_correction")
+    if (isinstance(correction, dict) and isinstance(observed, str)
+            and correction.get("before") == video_group
+            and correction.get("after") == observed):
+        video_group = observed
+    return (_ansi2_eligible_group(token) and isinstance(observed, str)
+            and token.casefold() == video_group.strip().casefold()
+            and token.casefold() == observed.casefold())
 
 
 class HubWorkerSubtitle(Subtitle):
@@ -346,6 +354,54 @@ def _anime_filename_release(name):
     return result
 
 
+def _ansi2_correct_scene_group(scene_name, native_group):
+    """Retry observed parser artifacts using a local Guessit group hint.
+
+    The subtitle provider token is never a parsing hint. Do not repair an
+    arbitrary disagreement between plausible release group names.
+    """
+    from guessit import guessit
+
+    if not isinstance(scene_name, str) or not isinstance(native_group, str):
+        return None
+    if len(scene_name) > 360 or any(ord(c) < 32 or ord(c) == 127 for c in scene_name):
+        return None
+    # Some indexers append a structured Tags decoration to the scene name.
+    decoration = re.search(r"\s*\{Tags:[^{}\r\n]{1,120}\}(?=\.[A-Za-z0-9]+$)", scene_name)
+    clean = scene_name[:decoration.start()] + scene_name[decoration.end():] if decoration else scene_name
+    if not _release_filename(clean):
+        return None
+    leading = re.match(r"^\[([A-Za-z0-9][A-Za-z0-9_-]{0,39})\]\s+", clean)
+    if not leading or not _ansi2_eligible_group(leading.group(1)):
+        return None
+    token = leading.group(1)
+    if token.casefold() == native_group.casefold():
+        return None
+    raw = native_group.casefold()
+    tail = clean[leading.end():]
+    if raw == "av1":
+        if not re.search(r"\[[^\[\]]*\bAV1\b[^\[\]]*\]", tail, re.I):
+            return None
+    elif raw == "weekly":
+        if not re.search(r"\[weekly\](?=\.[A-Za-z0-9]+$)", tail, re.I):
+            return None
+    elif raw == "s":
+        if not decoration or not re.search(r";S=", decoration.group(), re.I):
+            return None
+    else:
+        return None
+    try:
+        guess = guessit(clean, {"type": "episode", "expected_group": [token]})
+    except Exception:
+        return None
+    group = guess.get("release_group")
+    if (isinstance(group, str) and group.casefold() == token.casefold()
+            and type(guess.get("episode")) is int and guess["episode"] > 0
+            and isinstance(guess.get("screen_size"), str)):
+        return token
+    return None
+
+
 def ansi2_local_release_evidence(video):
     """Keep filename evidence separate from existing refined video metadata.
 
@@ -361,12 +417,48 @@ def ansi2_local_release_evidence(video):
         if name and name not in names:
             names.append(name)
     observations = [_anime_filename_release(name) for name in names]
-    return {
+    # Sonarr may rename the file, leaving its scene name as the only usable
+    # release observation. Reuse the native scene parse rather than parsing it
+    # again. Keep it subject to the same conflict-neutral evidence merge.
+    scene_group = getattr(video, "_ansi2_scene_release_group", None)
+    corrected = _ansi2_correct_scene_group(getattr(video, "_ansi2_scene_release_name", None), scene_group)
+    if corrected:
+        observations.append({"release_group": corrected})
+    elif isinstance(scene_group, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}", scene_group):
+        observations.append({"release_group": scene_group})
+    # Sonarr supplies a real releaseGroup even for renamed files without a scene
+    # name. Treat it as a local declaration, not a fabricated filename.
+    stored_group = getattr(video, "_ansi2_arr_release_group", None)
+    if _ansi2_eligible_group(stored_group):
+        observations.append({"release_group": stored_group})
+
+    def agrees(key, value, other):
+        if key not in other:
+            return True
+        if key == "release_group":
+            return other[key].casefold() == value.casefold()
+        return other[key] == value
+
+    result = {
         key: value
         for item in observations
         for key, value in item.items()
-        if all(key not in other or other[key] == value for other in observations)
+        if all(agrees(key, value, other) for other in observations)
     }
+    # Correct only the native artifact from this scene parse, not a conflicting
+    # group already present on disk or supplied by another refiner.
+    if (corrected and isinstance(result.get("release_group"), str)
+            and result["release_group"].casefold() == corrected.casefold()
+            and hasattr(video, "_ansi2_disk_release_group")
+            and video._ansi2_disk_release_group is None
+            and getattr(video, "release_group", None) == scene_group):
+        result["native_scene_group_correction"] = {"before": scene_group, "after": result["release_group"]}
+    if (_ansi2_eligible_group(stored_group) and result.get("release_group") == stored_group
+            and getattr(video, "release_group", None) in (None, "")
+            and (scene_group in (None, "") or
+                 (isinstance(scene_group, str) and scene_group.casefold() == stored_group.casefold()))):
+        result["native_arr_group_fallback"] = stored_group
+    return result
 
 
 def anime_probe_result(payload):

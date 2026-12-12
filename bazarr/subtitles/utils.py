@@ -19,7 +19,8 @@ from app.database import get_profiles_list
 from .refiners import registered as registered_refiners
 
 
-def get_video(path, title, sceneName, providers=None, media_type="movie", context=None, cancel=None):
+def get_video(path, title, sceneName, providers=None, media_type="movie", context=None, cancel=None,
+              arr_instance_id=None):
     """
     Construct `Video` instance
     :param path: path to video
@@ -40,6 +41,9 @@ def get_video(path, title, sceneName, providers=None, media_type="movie", contex
         logging.debug(f'BAZARR guessing video object using video file path: {path}')  # noqa: G004
         skip_hashing = settings.general.skip_hashing
         video = parse_video(path, hints=hints, skip_hashing=skip_hashing, dry_run=False, providers=providers)
+        if media_type == "series" and type(arr_instance_id) is int and arr_instance_id > 0:
+            # Caller-supplied owner, never a guess from an unscoped DB lookup.
+            video._ansi2_arr_owner = arr_instance_id
         if sceneName != "None":
             # Refine the video object using the sceneName. A scene name we can't parse
             # (e.g. a URL-encoded release title from some indexers) must never discard the
@@ -47,6 +51,12 @@ def get_video(path, title, sceneName, providers=None, media_type="movie", contex
             # returns None on failure so we keep the video parsed from the file path.
             scenename_video = _parse_scenename_video(sceneName, os.path.splitext(path)[1], hints)
             if scenename_video is not None:
+                # Record the disk and scene observations before native refinement.
+                # Only the version-scoped ANSI2 evidence consumer uses these fields.
+                if media_type == 'series':
+                    video._ansi2_disk_release_group = getattr(video, 'release_group', None)
+                    video._ansi2_scene_release_group = getattr(scenename_video, 'release_group', None)
+                    video._ansi2_scene_release_name = scenename_video.name
                 refine_video_with_scenename(initial_video=video, scenename_video=scenename_video)
                 logging.debug('BAZARR resulting video object once refined using scene name: %s',
                               json.dumps(vars(video), cls=GuessitEncoder, indent=4, ensure_ascii=False))

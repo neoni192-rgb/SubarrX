@@ -594,3 +594,133 @@ def test_the_episode_fetch_helper_answers_none_for_arr_client_failures(monkeypat
         apikey_sonarr='x', series_id=7,
         arr_client=SimpleNamespace(get=lambda path: FakeResponse(200))) == [], (
         'a real empty episode list was not passed through as a list')
+
+
+def test_match003_native_group_persisted_updated_and_cleared(schema_session, monkeypatch):
+    from types import SimpleNamespace
+    import semver
+    from sqlalchemy import select
+    from app.database import TableEpisodes, TableShows
+    from sonarr.sync import episodes as sync, parser
+
+    schema_session.add(TableShows(id=10, sonarrSeriesId=7, arr_instance_id=8,
+                                  path="/anime/example", title="Example Anime", year="2026"))
+    schema_session.flush()
+    monkeypatch.setattr(sync, "database", schema_session)
+    monkeypatch.setattr(sync.settings.sonarr, "apikey", "test", raising=False)
+    monkeypatch.setattr(sync.settings.sonarr, "sync_only_monitored_series", False, raising=False)
+    monkeypatch.setattr(sync, "get_sonarr_info", SimpleNamespace(semver=lambda: semver.Version(5, 0, 0)))
+    monkeypatch.setattr(sync, "sonarr_series_owner", lambda *a, **kw: (8, 10))
+    monkeypatch.setattr(sync, "forget_media_by_upstream", lambda *a, **kw: None)
+    events = []
+    scans = []
+    monkeypatch.setattr(sync, "event_stream", lambda **kw: events.append(kw))
+    monkeypatch.setattr(sync, "store_subtitles", lambda *a, **kw: scans.append(a))
+    monkeypatch.setattr(sync.path_mappings, "path_replace_instance", lambda p, *a: p)
+    monkeypatch.setattr(parser, "settings", SimpleNamespace(general=SimpleNamespace(
+        parse_embedded_audio_track=True, enable_strm_support=False)))
+    monkeypatch.setattr(parser, "embedded_audio_reader", lambda *a, **kw: [])
+    monkeypatch.setattr(parser.path_mappings, "path_replace", lambda p: p)
+    def unexpected_http(**kwargs):
+        pytest.fail("Existing episode payload already contains native file metadata")
+    monkeypatch.setattr(sync, "get_episodes_from_sonarr_api", unexpected_http)
+    monkeypatch.setattr(sync, "get_episodesFiles_from_sonarr_api", unexpected_http)
+
+    file = {"id": 9001, "path": "/anime/example/s01e01.mkv",
+            "size": 1_000_000_000, "quality": {"quality": {"name": "WEBDL-1080p"}},
+            "sceneName": None, "releaseGroup": "Ironclad"}
+    payload = {"id": 555, "seriesId": 7, "title": "Pilot", "seasonNumber": 1,
+               "episodeNumber": 1, "monitored": True, "hasFile": True, "episodeFile": file}
+
+    def run():
+        sync.sync_episodes(7, defer_search=True, episodes_data=[payload], arr_instance_id=8)
+        return schema_session.execute(select(TableEpisodes.release_group, TableEpisodes.sceneName,
+                                             TableEpisodes.episode_file_id)).one()
+
+    assert tuple(run()) == ("Ironclad", None, 9001)
+    assert len(scans) == 1
+    events.clear()
+    assert tuple(run()) == ("Ironclad", None, 9001)
+    assert not events
+    file["releaseGroup"] = "Onalrie"
+    assert tuple(run()) == ("Onalrie", None, 9001)
+    assert len(scans) == 1
+    file.pop("releaseGroup")
+    file["id"] = 9002
+    assert tuple(run()) == (None, None, 9002)
+    assert len(scans) == 2
+
+
+@pytest.mark.parametrize("value,expected", [
+    ("Ironclad", "Ironclad"), (" Onalrie ", "Onalrie"), ("Tsundere-Raws", "Tsundere-Raws"),
+    (None, None), (" ", None), (123, None), ("x" * 81, None), ("ASW\nEMBER", None),
+])
+def test_match003_bounds_native_group_without_fabricating_scene(value, expected):
+    from sonarr.sync.parser import _episode_release_group
+
+    assert _episode_release_group({"releaseGroup": value}) == expected
+
+@pytest.mark.parametrize("single", [False, True])
+def test_match003_default_sync_owns_colliding_episode_ids(schema_session, monkeypatch, single):
+    from types import SimpleNamespace
+    import semver
+    from sqlalchemy import select
+    from app.database import TableArrInstances, TableEpisodes, TableShows
+    from sonarr.sync import episodes as sync, parser
+
+    for owner in (8, 9):
+        schema_session.add(TableArrInstances(
+            id=owner, kind="sonarr", stable_key=f"sonarr-{owner}", name=f"Sonarr {owner}",
+            enabled=1, is_default=int(owner == 8), ip="127.0.0.1", port=8989,
+            base_url="/", ssl=0, verify_ssl=0, http_timeout=60, api_key="fixture"))
+        schema_session.add(TableShows(id=owner + 10, sonarrSeriesId=7, arr_instance_id=owner,
+                                      path=f"/anime/{owner}", title="Example Anime", year="2026"))
+    schema_session.flush()
+    for owner, group in ((8, "Old"), (9, "Sibling")):
+        schema_session.add(TableEpisodes(
+            id=owner + 20, series_id=owner + 10, arr_instance_id=owner, sonarrEpisodeId=555,
+            sonarrSeriesId=7, episode_file_id=9001, path=f"/anime/{owner}/s01e01.mkv",
+            title="Pilot", season=1, episode=1, release_group=group, monitored="True"))
+    schema_session.flush()
+    monkeypatch.setattr(sync, "database", schema_session)
+    monkeypatch.setattr(sync.settings.sonarr, "apikey", "test", raising=False)
+    monkeypatch.setattr(sync.settings.sonarr, "sync_only_monitored_series", False, raising=False)
+    monkeypatch.setattr(sync, "get_sonarr_info", SimpleNamespace(semver=lambda: semver.Version(5, 0, 0)))
+    monkeypatch.setattr(sync, "forget_media_by_upstream", lambda *a, **kw: None)
+    monkeypatch.setattr(sync, "event_stream", lambda **kw: None)
+    monkeypatch.setattr(sync, "store_subtitles", lambda *a, **kw: None)
+    monkeypatch.setattr(sync.path_mappings, "path_replace_instance", lambda p, *a: p)
+    monkeypatch.setattr(parser, "settings", SimpleNamespace(general=SimpleNamespace(
+        parse_embedded_audio_track=True, enable_strm_support=False)))
+    monkeypatch.setattr(parser, "embedded_audio_reader", lambda *a, **kw: [])
+    monkeypatch.setattr(parser.path_mappings, "path_replace", lambda p: p)
+    file = {"id": 9001, "path": "/anime/8/s01e01.mkv",
+            "size": 1_000_000_000, "quality": {"quality": {"name": "WEBDL-1080p"}},
+            "sceneName": None, "releaseGroup": "Ironclad"}
+    payload = {"id": 555, "seriesId": 7, "title": "Pilot", "seasonNumber": 1,
+               "episodeNumber": 1, "monitored": True, "hasFile": True,
+               "episodeFileId": 9001, "episodeFile": file}
+    monkeypatch.setattr(sync, "get_episodes_from_sonarr_api", lambda **kw: dict(payload))
+    monkeypatch.setattr(sync, "get_episodesFiles_from_sonarr_api", lambda **kw: dict(file))
+
+    def run():
+        if single:
+            sync.sync_one_episode(555, defer_search=True)
+        else:
+            sync.sync_episodes(7, episodes_data=[payload], defer_search=True)
+        return schema_session.execute(select(TableEpisodes.arr_instance_id, TableEpisodes.series_id,
+                                             TableEpisodes.release_group, TableEpisodes.episode_file_id)
+                                      .order_by(TableEpisodes.arr_instance_id)).all()
+
+    assert run() == [(8, 18, "Ironclad", 9001), (9, 19, "Sibling", 9001)]
+    file.pop("releaseGroup")
+    file["id"] = payload["episodeFileId"] = 9002
+    assert run() == [(8, 18, None, 9002), (9, 19, "Sibling", 9001)]
+
+    # No enabled default must not route a default request to the sibling.
+    former_default = schema_session.get(TableArrInstances, 8)
+    former_default.is_default = 0
+    former_default.enabled = 0
+    schema_session.flush()
+    file["releaseGroup"] = "ShouldNotWrite"
+    assert run() == [(8, 18, None, 9002), (9, 19, "Sibling", 9001)]

@@ -417,6 +417,7 @@ class TableEpisodes(Base):
     path = mapped_column(Text, nullable=False)
     resolution = mapped_column(Text)
     sceneName = mapped_column(Text)
+    release_group = mapped_column(Text)
     season = mapped_column(Integer, nullable=False)
     sonarrEpisodeId = mapped_column(Integer)
     sonarrSeriesId = mapped_column(Integer, index=True)

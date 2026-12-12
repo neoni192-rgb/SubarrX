@@ -70,7 +70,8 @@ def _manual_search(path, profile_id, providers, sceneName, title, media_type, *,
 
     if providers:
         video = get_video(force_unicode(path), title, sceneName, providers=providers, media_type=media_type,
-                          **({'context': context, 'cancel': cancel} if context is not None else {}))
+                          **({'context': context, 'cancel': cancel} if context is not None else {}),
+                          **({'arr_instance_id': arr_instance_id} if arr_instance_id is not None else {}))
     else:
         logging.info("BAZARR All providers are throttled")
         return 'All providers are throttled'
@@ -222,7 +223,8 @@ def manual_download_subtitle(path, audio_language, hi, forced, subtitle, provide
     if arr_instance_id is not None:
         subtitle.arr_instance_id = arr_instance_id
     video = get_video(force_unicode(path), title, sceneName, providers={provider}, media_type=media_type,
-                      **({'context': context, 'cancel': cancel} if context is not None else {}))
+                      **({'context': context, 'cancel': cancel} if context is not None else {}),
+                          **({'arr_instance_id': arr_instance_id} if arr_instance_id is not None else {}))
     if not video:
         raise JobFailed(f'Could not read the video file {path}. Check that it exists and that the path '
                                f'mapping is right.')

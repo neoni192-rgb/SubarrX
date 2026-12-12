@@ -402,3 +402,194 @@ def test_match002_proxy_evidence_scope(monkeypatch, provider, version, group, co
     assert ("release_group" in sub.get_matches(video)) is expected
     assert sub.provider_payload == {"provider": provider, "file_id": "123"}
     assert video.release_group == group
+
+
+@pytest.mark.parametrize("name,original,scene_group,expected", [
+    ("Example Anime - S01E05 - Title.mkv", "", "ASW", "ASW"),
+    ("[ASW] Example Anime - 05 [1080p].mkv", "", "ASW", "ASW"),
+    ("[EMBER] Example Anime - 05 [1080p].mkv", "", "ASW", None),
+    ("[ASW] Example Anime - 05 [1080p].mkv",
+     "[EMBER] Example Anime - 05 [1080p].mkv", "ASW", None),
+    ("Example Anime - S01E05 - Title.mkv", "", None, None),
+    ("Example Anime - S01E05 - Title.mkv", "", "ASW EMBER", None),
+    ("Example Anime - S01E05 - Title.mkv", "", "ASW\\nEMBER", None),
+])
+def test_match003_scene_evidence_respects_filename_conflicts(name, original, scene_group, expected):
+    from types import SimpleNamespace
+    from provider_hub.protocol import ansi2_local_release_evidence
+
+    video = SimpleNamespace(name=name, original_name=original,
+                            _ansi2_scene_release_group=scene_group, release_group="Keep")
+    result = ansi2_local_release_evidence(video)
+    assert result.get("release_group") == expected
+    assert video.release_group == "Keep"
+    assert video.original_name == original
+
+
+@pytest.mark.parametrize("scene,native,group", [
+    ("[Onalrie] Example Anime - S01E10 [1080p WEBRip AV1] {Tags:L0;V7;C3;A=ja;S=en;}.mkv", "S", "Onalrie"),
+    ("[Ironclad] Example Anime - 01 [10bit.1080p.AV1].mkv", "AV1", "Ironclad"),
+    ("[DKB] Example Anime - S01E18 [1080p][HEVC x265 10bit][Multi-Subs][weekly].mkv", "weekly", "DKB"),
+    ("[Sokudo] Example Anime - 01 [1080p][AV1][multisub].mkv", "AV1", "Sokudo"),
+])
+def test_match003_native_scene_correction_is_local_and_nonmutating(scene, native, group):
+    from provider_hub.protocol import ansi2_local_release_evidence, candidate_from_worker
+
+    from subliminal_patch.core import Episode
+
+    video = Episode("Example Anime - S01E01 - Title.mkv", "Example Anime", 1, 1)
+    video.original_name = video.name
+    video.release_group = native
+    video._ansi2_disk_release_group = None
+    video._ansi2_scene_release_group = native
+    video._ansi2_scene_release_name = scene
+    local = ansi2_local_release_evidence(video)
+    assert local["release_group"] == group
+    assert local["native_scene_group_correction"] == {"before": native, "after": group}
+    sub = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": ["series", "season", "episode"], "release_info": "",
+    })
+    sub._ansi2_release_evidence = {"source": {"declared_sync_group": group}, "local": local}
+    assert "release_group" in sub.get_matches(video)
+    assert video.release_group == native
+    sub._ansi2_release_evidence["source"]["declared_sync_group"] = "Other"
+    assert "release_group" not in sub.get_matches(video)
+    sub._ansi2_release_evidence["source"]["declared_sync_group"] = group
+    video.release_group = "DifferentRefiner"
+    assert "release_group" not in sub.get_matches(video)
+    video.release_group = native
+    video._ansi2_disk_release_group = "DifferentDiskGroup"
+    assert "native_scene_group_correction" not in ansi2_local_release_evidence(video)
+    video._ansi2_disk_release_group = None
+    video.original_name = "[Other] Example Anime - 01 [1080p].mkv"
+    assert "release_group" not in ansi2_local_release_evidence(video)
+
+
+@pytest.mark.parametrize("scene,native", [
+    ("[Onalrie] Example Anime - 01 [1080p AV1].mkv", "Other"),
+    ("[AV1] Example Anime - 01 [1080p AV1].mkv", "weekly"),
+    ("[Ironclad] Example Anime - 01 [1080p].mkv", "AV1"),
+    ("[DKB] Example Anime - 01 [1080p].mkv", "weekly"),
+    ("[Onalrie] Example Anime - 01 [1080p].mkv", "S"),
+    ("[Ironclad] Example Anime [1080p AV1].mkv", "AV1"),
+])
+def test_match003_does_not_force_group_on_unsupported_evidence(scene, native):
+    from provider_hub.protocol import _ansi2_correct_scene_group
+
+    assert _ansi2_correct_scene_group(scene, native) is None
+
+
+@pytest.mark.parametrize("token", ["weekly", "HEVC10bit", "Hi10P", "TrueHD", "DTS-HD-MA", "1080p60"])
+def test_match003_observed_technical_artifacts_stay_neutral(token):
+    from provider_hub.protocol import _ansi2_extended_group_match
+
+    evidence = {"source": {"declared_sync_group": token}, "local": {"release_group": token}}
+    assert not _ansi2_extended_group_match(evidence, token)
+
+
+@pytest.mark.parametrize("stored,native,scene,source,expected", [
+    ("Ironclad", None, None, "Ironclad", True),
+    ("Onalrie", "", None, "onalrie", True),
+    ("Onalrie", "Onalrie", "Onalrie", "Onalrie", True),
+    ("Onalrie", "Other", "Other", "Onalrie", False),
+    ("Onalrie", None, None, "Ironclad", False),
+    ("Ironclad", None, "Other", "Ironclad", False),
+    ("weekly", None, None, "weekly", False),
+    ("AV1", None, None, "AV1", False),
+    (None, None, None, "Ironclad", False),
+])
+def test_match003_native_arr_group_without_scene(stored, native, scene, source, expected):
+    from provider_hub.protocol import ansi2_local_release_evidence, candidate_from_worker
+    from subliminal_patch.core import Episode
+
+    video = Episode("Example Anime - S01E01 - Title.mkv", "Example Anime", 1, 1)
+    video.release_group = native
+    video._ansi2_scene_release_group = scene
+    video._ansi2_arr_release_group = stored
+    local = ansi2_local_release_evidence(video)
+    sub = candidate_from_worker("ansi2", {
+        "provider": "ansi2", "id": "test", "language": {"alpha3": "pol"},
+        "provider_payload": {"provider": "ansi2"},
+        "matches": ["series", "season", "episode"], "release_info": "",
+    })
+    sub._ansi2_release_evidence = {"source": {"declared_sync_group": source}, "local": local}
+    assert ("release_group" in sub.get_matches(video)) is expected
+    assert video.release_group == native
+    assert video.original_name == video.name
+
+
+def test_match003_stored_group_uses_unambiguous_file_owner(schema_session, monkeypatch):
+    from app.database import TableArrInstances, TableEpisodes, TableShows
+    from subtitles.refiners import database as refiner
+    from subliminal_patch.core import Episode
+    from utilities import path_mappings as mappings_module
+
+    local_path = "/anime/example/s01e01.mkv"
+    remote_a = "/remote-a/example/s01e01.mkv"
+    remote_b = "/remote-b/example/s01e01.mkv"
+
+    def owner(local, name, remote):
+        return TableArrInstances(id=local, kind="sonarr", stable_key=name, name=name,
+                                 enabled=1, is_default=int(local == 8), ip="127.0.0.1",
+                                 port=8989, base_url="/", ssl=0, verify_ssl=0,
+                                 http_timeout=60, api_key="fixture",
+                                 path_mappings=f'[["{remote}", "/anime"]]')
+
+    def show(local, instance):
+        return TableShows(id=local, sonarrSeriesId=7, arr_instance_id=instance,
+                          path="/anime/example", title="Example Anime", year="2026",
+                          tvdbId=123, alternativeTitles="[]")
+
+    def episode(local, parent, instance, upstream, number, group, path, file_id=9001):
+        return TableEpisodes(id=local, series_id=parent, arr_instance_id=instance,
+                             sonarrSeriesId=7, sonarrEpisodeId=upstream, path=path,
+                             title="Pilot", season=1, episode=number, release_group=group,
+                             episode_file_id=file_id)
+
+    schema_session.add_all([owner(8, "a", "/remote-a"), owner(9, "b", "/remote-b")])
+    schema_session.add_all([show(10, 8), show(20, 9)])
+    schema_session.flush()
+    schema_session.add_all([episode(11, 10, 8, 555, 1, "Ironclad", remote_a),
+                            episode(21, 20, 9, 555, 1, "Onalrie", remote_b)])
+    schema_session.flush()
+    monkeypatch.setattr(refiner, "database", schema_session)
+    # Exercise the actual existing per-instance mapping functions, with a
+    # misleading global mapping that points at the other instance.
+    import app.database as db_module
+    monkeypatch.setattr(db_module, "database", schema_session)
+    monkeypatch.setattr(mappings_module.path_mappings, "path_mapping_series",
+                        [["/remote-b", "/anime"]])
+
+    def get(instance):
+        video = Episode(local_path, "Example Anime", 1, 1)
+        video.release_group = None
+        if instance is not None:
+            video._ansi2_arr_owner = instance
+        refiner.refine_from_db(local_path, video)
+        assert video.release_group is None
+        return video
+
+    assert get(8)._ansi2_arr_release_group == "Ironclad"
+    assert get(8).arr_instance_id == 8
+    assert get(9)._ansi2_arr_release_group == "Onalrie"
+    assert get(None)._ansi2_arr_release_group is None
+    assert get(99)._ansi2_arr_release_group is None
+
+    same_file = episode(12, 10, 8, 556, 2, "ironclad", remote_a)
+    schema_session.add(same_file)
+    schema_session.flush()
+    assert get(8)._ansi2_arr_release_group.casefold() == "ironclad"
+    same_file.release_group = "Other"
+    schema_session.flush()
+    assert get(8)._ansi2_arr_release_group is None
+    same_file.release_group = "Ironclad"
+    same_file.episode_file_id = 9002
+    schema_session.flush()
+    assert get(8)._ansi2_arr_release_group is None
+    # A missing path in the requested instance must not fall through to B.
+    schema_session.delete(same_file)
+    schema_session.delete(schema_session.get(TableEpisodes, 11))
+    schema_session.flush()
+    assert get(8)._ansi2_arr_release_group is None
