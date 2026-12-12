@@ -92,6 +92,8 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
     logging.debug('BAZARR Starting episodes sync from Sonarr for series ID %s.', series_id)
     apikey_sonarr = settings.sonarr.apikey
 
+    explicit_owner = arr_instance_id is not None
+
     # Legacy HTTP settings follow the enabled default. Resolve its owner
     # before any upstream-id lookup or mutation, not from a possibly colliding
     # parent row. An install without saved instances may still use the legacy
@@ -199,7 +201,7 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
 
     # A default-source payload cannot inherit a secondary parent's identity.
     # An empty payload may still clean up existing rows in its own scope.
-    if (episodes and arr_instance_id is not None and parent_local_id is None
+    if (episodes and not explicit_owner and arr_instance_id is not None and parent_local_id is None
             and _series_owned_elsewhere(series_id, arr_instance_id)):
         logging.warning('BAZARR skipping episode sync: series has no parent in the requested Sonarr instance')
         return SYNC_SKIPPED_UNREADABLE_EPISODE_FILES
@@ -268,6 +270,10 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False, episodes_data
                 parsed_episode = episodeParser(episode, arr_instance_id=owner_instance_id)
                 if arr_instance_id is None:
                     parsed_episode.pop('release_group', None)
+                elif parent_local_id is None and 'release_group' in parsed_episode:
+                    # Explicit sync can precede its parent; do not retain new
+                    # scoring evidence until that parent is confirmed.
+                    parsed_episode['release_group'] = None
                 if episode['id'] in current_episodes_in_db_row_as_dict:
                     if not set(parsed_episode.items()).issubset(set(current_episodes_in_db_row_as_dict[episode['id']].items())):
                         episodes_to_update.append(parsed_episode)
@@ -461,6 +467,7 @@ def sync_one_episode_for_instance(arr_instance_id, episode_id, **kwargs):
 def sync_one_episode(episode_id, defer_search=False, is_signalr=False,
                      arr_instance_id=None, arr_client=None):
     logging.debug('BAZARR syncing this specific episode from Sonarr: %s', episode_id)
+    explicit_owner = arr_instance_id is not None
     if arr_instance_id is None:
         arr_instance_id = default_instance_id(database, 'sonarr')
         if arr_instance_id is None:
@@ -505,11 +512,13 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False,
                     database, episode_data['seriesId'], arr_instance_id)
                 if arr_instance_id is not None:
                     owner_instance_id = arr_instance_id
-            if (parent_local_id is None and episode_data.get('seriesId') is not None
+            if (not explicit_owner and parent_local_id is None and episode_data.get('seriesId') is not None
                     and _series_owned_elsewhere(episode_data['seriesId'], arr_instance_id)):
                 logging.warning('BAZARR skipping episode sync: series has no parent in the requested Sonarr instance')
                 return
             episode = episodeParser(episode_data, arr_instance_id=owner_instance_id)
+            if episode and parent_local_id is None and 'release_group' in episode:
+                episode['release_group'] = None
     except Exception:
         logging.exception('BAZARR cannot get episode returned by SignalR feed from Sonarr API.')
         return

@@ -695,3 +695,9 @@ upstream series ID. A nondefault prefetched payload must carry its explicit
 source owner, as the instance-aware orchestrators already do. A nonempty
 payload without a scoped parent, where only a different instance owns that
 series ID, is skipped rather than creating an incorrectly attributed row.
+
+An explicitly scoped source can still synchronize an episode before its own
+parent series is present. That row retains the explicit owner, never the
+other instance's parent, and new stored release-group evidence stays null
+until a scoped parent is confirmed on a later sync. The skip rule above
+applies to implicit default-source syncs, not explicitly scoped calls.

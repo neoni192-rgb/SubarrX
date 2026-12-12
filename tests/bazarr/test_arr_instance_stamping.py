@@ -398,7 +398,7 @@ def test_sync_episodes_passed_instance_id_wins(schema_session, monkeypatch):
     monkeypatch.setattr(ep_mod, "get_sonarr_info", _SonarrInfoStub())
     monkeypatch.setattr(ep_mod, "episodeParser", lambda e, **_kw: {
         "sonarrSeriesId": 5, "sonarrEpisodeId": 100, "path": "/tv/s/e", "season": 1,
-        "episode": 1, "title": "E", "monitored": "True"})
+        "episode": 1, "title": "E", "monitored": "True", "release_group": "Ironclad"})
 
     episodes_data = [{"id": 100, "hasFile": True, "monitored": True, "episodeFileId": 100,
                       "episodeFile": {"size": 999999, "path": "/tv/s/e"}}]
@@ -406,8 +406,11 @@ def test_sync_episodes_passed_instance_id_wins(schema_session, monkeypatch):
                          arr_instance_id=2, arr_client=object())
 
     row = schema_session.execute(
-        select(TableEpisodes.arr_instance_id).where(TableEpisodes.sonarrEpisodeId == 100)).first()
-    assert row.arr_instance_id == 2  # the synced instance, overriding the parent/default
+        select(TableEpisodes.arr_instance_id, TableEpisodes.series_id, TableEpisodes.release_group)
+        .where(TableEpisodes.sonarrEpisodeId == 100)).first()
+    assert row.arr_instance_id == 2  # the explicit source, not the unrelated parent
+    assert row.series_id is None
+    assert row.release_group is None  # no confirmed parent yet
 
 
 def test_update_movies_passed_instance_id_and_client_bypasses_apikey_gate(schema_session, monkeypatch):

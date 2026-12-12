@@ -186,3 +186,27 @@ def test_match003_default_payload_cannot_borrow_secondary_parent(schema_session,
                          arr_instance_id=2)
     assert seen == [2]
     assert schema_session.execute(select(TableEpisodes.arr_instance_id, TableEpisodes.series_id)).one() == (2, 77)
+
+def test_match003_explicit_single_payload_before_parent_is_neutral(schema_session, monkeypatch):
+    from app.database import TableEpisodes
+    from sqlalchemy import select
+
+    _seed_default(schema_session, "sonarr")
+    schema_session.execute(insert(TableShows).values(
+        sonarrSeriesId=5, id=77, arr_instance_id=1, path="/tv/s", title="S",
+        audio_language="[]"))
+    seen = []
+    ep_mod = _patch_episode_sync(monkeypatch, schema_session, seen)
+
+    def parser(episode, **kwargs):
+        seen.append(kwargs.get("arr_instance_id"))
+        return dict(_parsed_episode(), release_group="Ironclad")
+
+    monkeypatch.setattr(ep_mod, "episodeParser", parser)
+    monkeypatch.setattr(ep_mod, "get_episodes_from_sonarr_api",
+                        lambda **kw: {"id": 100, "seriesId": 5, "hasFile": True,
+                                      "episodeFileId": 100, "episodeFile": {"size": 999999, "path": "/tv/s/e"}})
+    ep_mod.sync_one_episode(100, defer_search=True, arr_instance_id=2, arr_client=object())
+    assert seen == [2]
+    assert schema_session.execute(select(TableEpisodes.arr_instance_id, TableEpisodes.series_id,
+                                         TableEpisodes.release_group)).one() == (2, None, None)
